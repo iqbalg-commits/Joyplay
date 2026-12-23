@@ -2723,6 +2723,7 @@
     document.getElementById('btn-fullscreen').addEventListener('click', toggleFullscreen);
     document.getElementById('seek-back').addEventListener('click', function () { seekBy(-10); });
     document.getElementById('seek-forward').addEventListener('click', function () { seekBy(10); });
+    document.getElementById('btn-ff').addEventListener('click', function () { seekBy(30); showControls(); });
     var aspectFill = false;
     document.getElementById('btn-aspect').addEventListener('click', function () {
       aspectFill = !aspectFill;
