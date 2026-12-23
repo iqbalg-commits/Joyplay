@@ -1071,7 +1071,7 @@
 
   function streamItemHTML(stream, type, videoId, contextTitle) {
     var name = stream.name || 'Stream';
-    var title = stream.title || '';
+    var title = stream.description || stream.title || '';
     var playIcon = '<span class="stream-play"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></span>';
     var body = '<span class="stream-body"><span class="stream-name">' + esc(name) + '</span>' +
       (title ? '<span class="stream-title">' + esc(title) + '</span>' : '');
@@ -1131,9 +1131,22 @@
     rus: 'Русский', ru: 'Русский'
   };
 
+  var langDisplayNames = null;
+  try {
+    langDisplayNames = new Intl.DisplayNames(['id'], { type: 'language' });
+  } catch (e) { langDisplayNames = null; }
+  var LANG_CODE_ALIASES = { pob: 'pt-BR', pb: 'pt-BR' };
+
   function langLabel(lang) {
     var code = String(lang || '').toLowerCase();
-    return LANG_NAMES[code] || (code ? code.toUpperCase() : 'Tidak diketahui');
+    if (!code) return 'Tidak diketahui';
+    if (langDisplayNames) {
+      try {
+        var official = langDisplayNames.of(LANG_CODE_ALIASES[code] || code);
+        if (official && official.toLowerCase() !== code) return official;
+      } catch (e) { /* lanjut ke peta manual */ }
+    }
+    return LANG_NAMES[code] || code.toUpperCase();
   }
 
   function srtToVtt(text) {
@@ -1347,6 +1360,18 @@
         select.value = '';
       }
     });
+
+    // Fokus Indonesia: langsung aktifkan subtitle Indonesia pertama bila ada.
+    var indoIndex = -1;
+    for (var i = 0; i < all.length; i++) {
+      if (rank(all[i].lang) === 0) { indoIndex = i; break; }
+    }
+    if (indoIndex >= 0) {
+      select.value = String(indoIndex);
+      select.dispatchEvent(new Event('change'));
+    } else {
+      status.textContent = all.length + ' subtitle tersedia, belum ada bahasa Indonesia.';
+    }
   }
 
   /* ---------------- View: Add-on ---------------- */

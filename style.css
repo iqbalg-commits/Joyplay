@@ -816,15 +816,16 @@ button.stream-item:hover { border-color: var(--accent); background: var(--panel-
 }
 .stream-play svg { width: 17px; height: 17px; margin-left: 2px; }
 .stream-body { min-width: 0; }
-.stream-name { font-weight: 700; margin: 0; }
+.stream-name { display: block; font-weight: 700; margin: 0; }
 .stream-title {
+  display: block;
   color: var(--muted);
   font-size: 13.5px;
   margin: 2px 0 0;
   white-space: pre-line;
   word-break: break-word;
 }
-.stream-note { color: var(--faint); font-size: 13px; margin: 4px 0 0; }
+.stream-note { display: block; color: var(--faint); font-size: 13px; margin: 4px 0 0; }
 
 /* ---------- Player (full-screen) ---------- */
 
