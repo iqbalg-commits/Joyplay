@@ -1742,3 +1742,133 @@ body.player-mode .app { padding: 0; max-width: none; }
 }
 .panel-close svg { width: 17px; height: 17px; }
 .subtitle-done { width: 100%; margin-top: 6px; }
+
+/* ---------- Player gaya Nuvio ---------- */
+.player-shell { height: 100%; }
+.video-wrap { position: relative; height: 100%; background: #000; }
+.video-wrap video { width: 100%; height: 100%; object-fit: contain; display: block; }
+.player-topbar {
+  position: absolute; top: 0; right: 0; z-index: 6;
+  display: flex; gap: 26px; align-items: center;
+  padding: calc(16px + env(safe-area-inset-top)) 26px 30px 40px;
+  background: linear-gradient(to bottom, rgba(0,0,0,.55), rgba(0,0,0,0));
+  opacity: 0; pointer-events: none; transition: opacity .2s ease;
+}
+.player-topbar.visible { opacity: 1; pointer-events: auto; }
+.topbar-btn {
+  background: none; border: 0; color: #fff; padding: 6px;
+  display: grid; place-items: center; cursor: pointer;
+}
+.topbar-btn svg { width: 27px; height: 27px; }
+.btn-unlock { position: absolute; top: 14px; right: 18px; z-index: 7; opacity: .85; }
+.player-center {
+  position: absolute; inset: 0; z-index: 4;
+  display: flex; align-items: center; justify-content: space-evenly;
+  pointer-events: none; opacity: 0; transition: opacity .2s ease;
+}
+.player-center.visible { opacity: 1; }
+.center-seek {
+  pointer-events: auto; position: relative;
+  background: none; border: 0; color: #fff; cursor: pointer;
+  width: 76px; height: 76px; display: grid; place-items: center;
+}
+.center-seek svg { width: 62px; height: 62px; }
+.center-seek span {
+  position: absolute; font-size: 15px; font-weight: 700; margin-top: 8px;
+}
+.player-bottom-title {
+  font-size: clamp(21px, 3.4vw, 34px); font-weight: 700; color: #fff;
+  margin: 0 0 14px; letter-spacing: -0.01em;
+  text-shadow: 0 2px 10px rgba(0,0,0,.7);
+}
+.player-controls { padding: 60px 26px calc(16px + env(safe-area-inset-bottom)); }
+.seek-row { margin-bottom: 14px; }
+.seek-bar { height: 5px; }
+.seek-bar::-webkit-slider-thumb { width: 14px; height: 14px; background: var(--accent); border: 0; }
+.controls-row { gap: 22px; flex-wrap: nowrap; }
+.control-btn {
+  background: none; border: 0; min-width: 0; height: auto; padding: 4px;
+  color: #fff; border-radius: 8px;
+}
+.control-btn:hover { color: var(--accent); border: 0; }
+.control-btn svg { width: 27px; height: 27px; }
+.cc-label {
+  border: 2.5px solid currentColor; border-radius: 6px;
+  font-size: 13px; font-weight: 800; padding: 1px 5px; line-height: 1.25;
+}
+.control-select {
+  background: rgba(0,0,0,.45); border: 1px solid rgba(255,255,255,.35);
+  color: #fff; padding: 6px 8px;
+}
+.volume-bar { width: 70px; }
+.time-label { min-width: 0; font-size: 15px; font-weight: 500; color: #fff; white-space: nowrap; }
+@media (max-width: 700px) {
+  .volume-bar, .control-select { display: none; }
+  .controls-row { gap: 16px; }
+  .player-controls { padding-left: 16px; padding-right: 16px; }
+  .player-topbar { gap: 18px; padding-right: 16px; }
+}
+
+/* ---------- Overlay subtitle gaya Nuvio ---------- */
+.subtitle-overlay {
+  position: absolute; inset: 0; z-index: 8;
+  background: rgba(0, 0, 0, 0.82);
+  backdrop-filter: blur(3px);
+  display: flex; flex-direction: column;
+  padding: calc(22px + env(safe-area-inset-top)) 34px calc(18px + env(safe-area-inset-bottom));
+  color: #fff; overflow: hidden;
+}
+.subtitle-overlay[hidden] { display: none; }
+.subtitle-overlay-head {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 18px;
+}
+.subtitle-overlay-head h2 { font-size: clamp(26px, 4vw, 40px); font-weight: 600; margin: 0; }
+.subtitle-columns {
+  flex: 1; min-height: 0; display: grid;
+  grid-template-columns: minmax(190px, 340px) 1fr; gap: 44px;
+}
+.subtitle-col-label { color: #b9b9b9; font-size: 17px; font-weight: 600; margin: 0 0 14px; }
+.subtitle-lang-list, .subtitle-entry-list {
+  overflow-y: auto; max-height: 100%; padding-right: 6px;
+  scrollbar-width: thin;
+}
+.subtitle-lang {
+  width: 100%; display: flex; align-items: center; justify-content: space-between;
+  gap: 14px; background: none; border: 0; color: #fff; cursor: pointer;
+  font-size: 19px; font-weight: 500; text-align: left;
+  padding: 13px 16px; border-radius: 14px; margin-bottom: 4px;
+  font-family: inherit;
+}
+.subtitle-lang.active { background: var(--accent); color: #fff; }
+.subtitle-count {
+  background: var(--accent); color: #fff; font-size: 14px; font-weight: 700;
+  border-radius: 999px; padding: 3px 12px; min-width: 34px; text-align: center;
+}
+.subtitle-lang.active .subtitle-count { background: rgba(255,255,255,.35); }
+.subtitle-entry {
+  width: 100%; display: grid; justify-items: start; gap: 5px;
+  background: none; border: 0; color: #fff; cursor: pointer;
+  text-align: left; padding: 12px 16px; border-radius: 14px;
+  margin-bottom: 6px; font-family: inherit;
+}
+.subtitle-entry.active { background: rgba(245,130,31,.22); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.subtitle-addon-pill {
+  background: rgba(255,255,255,.16); color: #e8e8e8;
+  font-size: 13.5px; font-weight: 600; border-radius: 999px; padding: 4px 13px;
+}
+.subtitle-entry-lang { font-size: 20px; font-weight: 500; }
+.subtitle-entry-id { color: #9a9a9a; font-size: 15px; font-variant-numeric: tabular-nums; }
+.subtitle-overlay-foot {
+  border-top: 1px solid rgba(255,255,255,.16);
+  padding-top: 14px; margin-top: 14px;
+  display: grid; gap: 10px; max-height: 42%; overflow-y: auto;
+}
+.subtitle-overlay-foot label { font-size: 13.5px; font-weight: 700; color: #cfcfcf; }
+.subtitle-overlay-foot input[type="range"] { width: 100%; accent-color: var(--accent); }
+@media (max-width: 700px) {
+  .subtitle-overlay { padding-left: 16px; padding-right: 16px; }
+  .subtitle-columns { grid-template-columns: 42% 1fr; gap: 16px; }
+  .subtitle-lang { font-size: 16px; padding: 10px 11px; }
+  .subtitle-entry-lang { font-size: 17px; }
+}
