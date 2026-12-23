@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kosongan — Media Player</title>
+  <meta name="description" content="Pemutar media kosong ala Stremio. Pasang add-on sendiri, tonton dari katalognya.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="wordmark" href="#/" aria-label="Kosongan, ke beranda">Kosongan<span class="wordmark-dot">.</span></a>
+      <nav class="main-nav" aria-label="Navigasi utama">
+        <a href="#/" data-nav="home">Beranda</a>
+        <a href="#/addons" data-nav="addons">Add-on</a>
+      </nav>
+      <form id="search-form" class="search-form" role="search">
+        <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.8-3.8"></path></svg>
+        <input id="search-input" type="search" placeholder="Cari film atau series…" autocomplete="off" aria-label="Cari film atau series">
+      </form>
+    </div>
+  </header>
+
+  <main id="app" class="app"></main>
+
+  <footer class="site-footer">
+    <p>Kosongan adalah pemutar kosong. Semua katalog, stream, dan subtitle datang dari add-on yang kamu pasang sendiri, tersimpan hanya di browser ini.</p>
+  </footer>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <noscript><p style="padding:2rem;text-align:center">Kosongan butuh JavaScript untuk berjalan. Aktifkan JavaScript di browser kamu, ya.</p></noscript>
+</body>
+</html>
