@@ -1732,3 +1732,4 @@ body.player-mode .app { padding: 0; max-width: none; }
   * { animation: none !important; transition: none !important; }
   html { scroll-behavior: auto; }
 }
+.stream-audio-warn { color: #ffb35c; }

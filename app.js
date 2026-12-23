@@ -454,7 +454,11 @@
       var weight = i === 0 ? 3 : 1.5;
       if (pref === 'original') {
         if (isOriginalText(lower)) score += weight;
-        if (/dual[ -]?audio|multi[ -]?audio/.test(lower)) score += weight / 2;
+        if (/\benglish\b/.test(lower) && !/hindi/.test(lower)) score += weight;
+        // File dual/multi-audio: browser Chrome tidak bisa mengganti trek
+        // audio file, dan trek default-nya sering Hindi. Turunkan urutannya.
+        if (/dual[ -]?audio|multi[ -]?audio|multi[ -]?language/.test(lower)) score -= weight;
+        if (/hindi/.test(lower)) score -= weight;
         if (isDubbedText(lower)) score -= weight;
       } else {
         var words = AUDIO_LANG_WORDS[langGroup(pref)] || [];
@@ -1777,6 +1781,8 @@
       episode: episode || null,
       lastStream: null,
       restoreLastStream: false,
+      scrollY: 0,
+      streamCache: null,
       backHash: '#/detail/' + encodeURIComponent(type) + '/' +
         encodeURIComponent(meta.id)
     };
@@ -2092,6 +2098,36 @@
       return;
     }
 
+    var cacheKey = type + '/' + videoId;
+    var picker = (serverPickerState && serverPickerState.type === type &&
+      serverPickerState.videoId === videoId) ? serverPickerState : null;
+    if (picker && picker.streamCache && picker.streamCache.key === cacheKey) {
+      // Kembali dari player: pakai hasil yang sudah dimuat, tanpa refresh.
+      container.innerHTML = picker.streamCache.groups.filter(Boolean).map(function (group) {
+        var inner;
+        if (group.error) {
+          inner = '<p class="inline-error">Add-on ini tidak terjangkau saat memuat stream.</p>';
+        } else if (!group.streams.length) {
+          inner = '<p class="inline-note">Tidak ada stream dari add-on ini untuk judul ini.</p>';
+        } else {
+          inner = '<div class="stream-list">' + group.streams.map(function (stream) {
+            return streamItemHTML(stream, type, videoId, context, group.addonUrl);
+          }).join('') + '</div>';
+        }
+        return '<div class="stream-group"><h3 class="stream-group-head">' +
+          esc(group.name) + '</h3>' + inner + '</div>';
+      }).join('');
+      bindStreamButtons(container);
+      if (picker.restoreLastStream) {
+        picker.restoreLastStream = false;
+        requestAnimationFrame(function () {
+          window.scrollTo(0, picker.scrollY || 0);
+        });
+      }
+      return;
+    }
+    if (picker) picker.streamCache = { key: cacheKey, groups: [] };
+
     container.innerHTML = providers.map(function (addon, i) {
       return '<div class="stream-group" data-stream-group="' + i + '">' +
         '<h3 class="stream-group-head">' + esc(addon.manifest.name) + '</h3>' +
@@ -2119,7 +2155,13 @@
         if (mySeq !== streamsSeq || viewSeq !== renderSeq) return;
         var groupEl = container.querySelector('[data-stream-group="' + i + '"]');
         if (!groupEl) return;
-        var streams = (data && data.streams) || [];
+        var streams = sortStreamsByAudio((data && data.streams) || []);
+        if (picker && picker.streamCache) {
+          picker.streamCache.groups[i] = {
+            name: addon.manifest.name, addonUrl: addon.manifestUrl,
+            streams: streams, error: false
+          };
+        }
         totalStreams += streams.length;
         if (!streams.length) {
           groupEl.innerHTML =
@@ -2131,7 +2173,7 @@
         groupEl.innerHTML =
           '<h3 class="stream-group-head">' + esc(addon.manifest.name) + '</h3>' +
           '<div class="stream-list">' +
-          sortStreamsByAudio(streams).map(function (s) { return streamItemHTML(s, type, videoId, context, addon.manifestUrl); }).join('') +
+          streams.map(function (s) { return streamItemHTML(s, type, videoId, context, addon.manifestUrl); }).join('') +
           '</div>';
         bindStreamButtons(groupEl);
         if (serverPickerState && serverPickerState.restoreLastStream) {
@@ -2149,6 +2191,12 @@
         var groupEl = container.querySelector('[data-stream-group="' + i + '"]');
         if (!groupEl) return;
         failedProviders += 1;
+        if (picker && picker.streamCache) {
+          picker.streamCache.groups[i] = {
+            name: addon.manifest.name, addonUrl: addon.manifestUrl,
+            streams: [], error: true
+          };
+        }
         groupEl.innerHTML =
           '<h3 class="stream-group-head">' + esc(addon.manifest.name) + '</h3>' +
           '<p class="inline-error">Add-on ini tidak terjangkau saat memuat stream.</p>';
@@ -2175,12 +2223,18 @@
         addonUrl: addonUrl || '',
         backHash: location.hash
       };
+      var multiAudio = /dual[ -]?audio|multi[ -]?audio|multi[ -]?language/i.test(name + ' ' + title);
+      var hindiMention = /hindi/i.test(name + ' ' + title);
       var isLast = !!(serverPickerState && serverPickerState.lastStream &&
         serverPickerState.lastStream.addonUrl === (addonUrl || '') &&
         serverPickerState.lastStream.url === stream.url);
       return '<button type="button" class="stream-item' + (isLast ? ' last-selected' : '') +
         '" data-stream-key="' + key + '">' +
         playIcon + body +
+        (multiAudio || hindiMention
+          ? '<span class="stream-note stream-audio-warn">Multi-audio: di browser trek audionya tidak bisa diganti, ' +
+            'yang bunyi trek bawaan file' + (hindiMention ? ' (sering Hindi)' : '') + '.</span>'
+          : '') +
         (isLast ? '<span class="stream-last-badge">Terakhir dipilih</span>' : '') +
         '</span></button>';
     }
@@ -2211,6 +2265,7 @@
             name: entry.stream.name || ''
           };
           serverPickerState.restoreLastStream = true;
+          serverPickerState.scrollY = window.scrollY || 0;
         }
         playerState = entry;
         location.hash = '#/player';
@@ -2854,8 +2909,14 @@
         select.innerHTML = '<option value="">Tidak ada pilihan trek audio</option>';
         select.disabled = true;
         if (status) {
-          status.textContent = 'Stream ini tidak menampilkan trek audio terpisah di browser, ' +
-            'jadi dubbingnya mengikuti audio bawaan stream.';
+          var streamText = ((stream && stream.name) || '') + ' ' +
+            ((stream && stream.description) || stream.title || '');
+          status.textContent = /dual|multi|hindi/i.test(streamText)
+            ? 'File ini multi-audio, tapi Chrome tidak bisa mengganti trek audio file, ' +
+              'jadi yang bunyi trek bawaan file (sering Hindi). Kembali ke Pilih Server ' +
+              'dan ambil server English/Original, urutannya sudah Joy naikkan ke atas.'
+            : 'Stream ini tidak menampilkan trek audio terpisah di browser, ' +
+              'jadi dubbingnya mengikuti audio bawaan stream.';
         }
         return;
       }
