@@ -2515,6 +2515,8 @@
         return '<option value="' + rate + '"' + (rate === 1 ? ' selected' : '') + '>' + rate + 'x</option>';
       }).join('') +
       '</select>' +
+      '<button type="button" class="control-btn ff-btn" id="btn-ff" aria-label="Percepat maju 30 detik" title="Maju 30 detik">' +
+      '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 5v14l8-7zM12 5v14l8-7z"/></svg><span>+30</span></button>' +
       '<button type="button" class="control-btn control-btn-text" id="btn-subtitle" aria-label="Subtitle" aria-expanded="false">' +
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M6 12h4M13 12h5M6 15.5h7M16 15.5h2"/></svg>' +
       '<span class="cc-label">CC</span></button>' +
@@ -2534,6 +2536,7 @@
       '</div>' +
       '</div>' +
       '<div class="subtitle-overlay" id="subtitle-panel" hidden>' +
+      '<div class="subtitle-live-preview" aria-hidden="true"><span id="subtitle-size-preview-text">Contoh subtitle bahasa Indonesia</span></div>' +
       '<div class="subtitle-overlay-head">' +
       '<h2>Subtitle</h2>' +
       '<button type="button" class="panel-close" id="subtitle-close" aria-label="Tutup panel subtitle">' +
