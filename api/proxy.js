@@ -41,7 +41,7 @@ module.exports = async (req, res) => {
       signal: controller.signal,
       redirect: 'follow',
       headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; Kosongan/1.0)',
+        'User-Agent': 'Mozilla/5.0 (compatible; Joyplay/1.0)',
         Accept: '*/*',
       },
     });

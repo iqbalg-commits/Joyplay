@@ -1,4 +1,4 @@
-# Kosongan
+# Joyplay
 
 Pemutar media kosong ala Stremio, versi website. Situs ini tidak punya isi
 sendiri: katalog, stream, dan subtitle semuanya datang dari add-on Stremio
@@ -9,10 +9,16 @@ Bawaan terpasang hanya Cinemeta (katalog film/series, bisa dihapus).
 Add-on stream dan subtitle dipasang sendiri oleh user, tidak ada yang
 ditanam di kode.
 
+## Tampilan
+
+Layout terinspirasi Stremio Web (sidebar, board katalog, jelajah,
+detail dengan panel stream, player full-screen) dengan kode dan aset
+sendiri. Palet hijau gelap dengan aksen oranye.
+
 ## Struktur
 
-- `index.html` — kerangka SPA (hash routing)
-- `style.css` — tema gelap sinematik
+- `index.html` — kerangka SPA (hash routing): sidebar + top bar pencarian
+- `style.css` — tema hijau gelap, aksen oranye
 - `app.js` — router, klien protokol add-on Stremio, player + subtitle
 - `api/proxy.js` — Vercel serverless function, CORS proxy fallback
   untuk add-on yang tidak mengirim header CORS

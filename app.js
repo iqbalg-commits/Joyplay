@@ -1,4 +1,4 @@
-/* Kosongan — shell media kosong ala Stremio.
+/* Joyplay — shell media kosong ala Stremio.
    Semua isi datang dari add-on yang dipasang user (protokol add-on Stremio).
    State hanya di localStorage. Tanpa login, tanpa backend selain CORS proxy. */
 (function () {
@@ -129,6 +129,11 @@
 
   function saveAddons() {
     try { localStorage.setItem(LS_ADDONS, JSON.stringify(addons)); } catch (e) { /* abaikan */ }
+  }
+
+  function updateSidebarCount() {
+    var el = document.getElementById('addon-count');
+    if (el) el.textContent = addons.length + ' add-on terpasang';
   }
 
   /* ---------------- Fetch (langsung, fallback proxy) ---------------- */
@@ -279,12 +284,7 @@
   async function viewHome() {
     var seq = ++renderSeq;
     setActiveNav('home');
-    app.innerHTML =
-      '<p class="eyebrow">Media kosongan</p>' +
-      '<h1 class="page-title">Mau nonton apa hari ini?</h1>' +
-      '<p class="page-sub">Semua katalog di bawah ini datang dari add-on yang terpasang. ' +
-      'Tambah atau hapus add-on di halaman Add-on.</p>' +
-      '<div id="catalogs">' + skeletonRow() + '</div>';
+    app.innerHTML = '<div id="catalogs">' + skeletonRow() + '</div>';
 
     await ensureManifests();
     if (seq !== renderSeq) return;
@@ -337,7 +337,7 @@
 
   async function viewSearch(query) {
     var seq = ++renderSeq;
-    setActiveNav('home');
+    setActiveNav('');
     var input = document.getElementById('search-input');
     if (input && input.value !== query) input.value = query;
 
@@ -398,6 +398,245 @@
         r.metas.map(function (m) { return posterCard(m, cat.type); }).join('') +
         '</div></section>';
     }).join('');
+  }
+
+  /* ---------------- View: Jelajah ---------------- */
+
+  var discoverState = {
+    type: 'movie',
+    catalogKey: null,
+    genre: '',
+    skip: 0,
+    metas: [],
+    exhausted: false,
+    loaded: false
+  };
+
+  function discoverCatalogs(type) {
+    return catalogList().filter(function (entry) {
+      if (entry.catalog.type !== type) return false;
+      // Katalog yang mewajibkan extra selain genre (mis. search) tidak bisa dijelajahi.
+      return !extraList(entry.catalog).some(function (e) {
+        return e.isRequired && e.name !== 'genre';
+      });
+    });
+  }
+
+  function catalogKeyOf(entry) {
+    return entry.addon.manifestUrl + '|' + entry.catalog.type + '|' + entry.catalog.id;
+  }
+
+  function genreOptionsOf(cat) {
+    var defs = Array.isArray(cat.extra) ? cat.extra : [];
+    for (var i = 0; i < defs.length; i++) {
+      var d = defs[i];
+      if (d && typeof d === 'object' && d.name === 'genre' && Array.isArray(d.options)) {
+        return d.options;
+      }
+    }
+    return [];
+  }
+
+  function catalogSupportsSkip(cat) {
+    if (extraList(cat).some(function (e) { return e.name === 'skip'; })) return true;
+    return Array.isArray(cat.extraSupported) && cat.extraSupported.indexOf('skip') !== -1;
+  }
+
+  async function viewDiscover() {
+    var seq = ++renderSeq;
+    setActiveNav('discover');
+    app.innerHTML =
+      '<div class="discover-head">' +
+      '<h1 class="page-title">Jelajah</h1>' +
+      '<div class="segmented" role="tablist" aria-label="Tipe konten">' +
+      '<button type="button" data-discover-type="movie">Film</button>' +
+      '<button type="button" data-discover-type="series">Series</button>' +
+      '</div></div>' +
+      '<div class="discover-filters">' +
+      '<label class="filter-field"><span>Katalog</span>' +
+      '<select id="discover-catalog" class="text-input"><option value="">Memuat…</option></select></label>' +
+      '<label class="filter-field" id="discover-genre-field" hidden><span>Genre</span>' +
+      '<select id="discover-genre" class="text-input"></select></label>' +
+      '</div>' +
+      '<div id="discover-results"><p class="inline-note">Memuat katalog…</p></div>';
+
+    var typeBtns = app.querySelectorAll('[data-discover-type]');
+    var catalogSelect = document.getElementById('discover-catalog');
+    var genreField = document.getElementById('discover-genre-field');
+    var genreSelect = document.getElementById('discover-genre');
+    var resultsEl = document.getElementById('discover-results');
+    var entries = [];
+
+    function syncTypeButtons() {
+      typeBtns.forEach(function (b) {
+        b.classList.toggle('active', b.getAttribute('data-discover-type') === discoverState.type);
+      });
+    }
+
+    function currentEntry() {
+      return entries.filter(function (e) {
+        return catalogKeyOf(e) === discoverState.catalogKey;
+      })[0] || entries[0] || null;
+    }
+
+    function syncGenreOptions(entry) {
+      var options = entry ? genreOptionsOf(entry.catalog) : [];
+      var genreRequired = !!(entry && extraList(entry.catalog).some(function (e) {
+        return e.name === 'genre' && e.isRequired;
+      }));
+      if (!options.length) {
+        genreField.hidden = true;
+        discoverState.genre = '';
+        return;
+      }
+      genreField.hidden = false;
+      genreSelect.innerHTML =
+        (genreRequired ? '' : '<option value="">Semua genre</option>') +
+        options.map(function (g) {
+          return '<option value="' + esc(g) + '">' + esc(g) + '</option>';
+        }).join('');
+      if (options.indexOf(discoverState.genre) === -1) {
+        discoverState.genre = genreRequired ? options[0] : '';
+      }
+      genreSelect.value = discoverState.genre;
+    }
+
+    function syncCatalogOptions() {
+      entries = discoverCatalogs(discoverState.type);
+      if (!entries.length) {
+        catalogSelect.innerHTML = '<option value="">Tidak ada katalog</option>';
+        catalogSelect.disabled = true;
+        genreField.hidden = true;
+        return;
+      }
+      catalogSelect.disabled = false;
+      catalogSelect.innerHTML = entries.map(function (entry) {
+        var cat = entry.catalog;
+        return '<option value="' + esc(catalogKeyOf(entry)) + '">' +
+          esc((cat.name || cat.id) + ' · ' + entry.addon.manifest.name) + '</option>';
+      }).join('');
+      var entry = currentEntry();
+      discoverState.catalogKey = catalogKeyOf(entry);
+      catalogSelect.value = discoverState.catalogKey;
+      syncGenreOptions(entry);
+    }
+
+    function renderGrid() {
+      if (!discoverState.metas.length) {
+        resultsEl.innerHTML = '<p class="inline-note">Tidak ada judul di katalog ini.</p>';
+        return;
+      }
+      var entry = currentEntry();
+      var canLoadMore = !!(entry && catalogSupportsSkip(entry.catalog) && !discoverState.exhausted);
+      resultsEl.innerHTML =
+        '<div class="poster-grid">' +
+        discoverState.metas.map(function (m) { return posterCard(m, discoverState.type); }).join('') +
+        '</div>' +
+        (canLoadMore
+          ? '<div class="load-more-wrap"><button type="button" class="btn" id="discover-more">Muat lagi</button></div>'
+          : '');
+      var moreBtn = document.getElementById('discover-more');
+      if (moreBtn) {
+        moreBtn.addEventListener('click', function () { loadPage(true); });
+      }
+    }
+
+    async function loadPage(append) {
+      var entry = currentEntry();
+      if (!entry) {
+        resultsEl.innerHTML =
+          '<div class="empty-state"><h2>Belum ada katalog</h2>' +
+          '<p>Tidak ada add-on katalog untuk tipe ini. Pasang add-on katalog seperti Cinemeta di halaman Add-on.</p>' +
+          '<a class="btn btn-primary" href="#/addons">Pasang add-on</a></div>';
+        return;
+      }
+      if (!append) {
+        discoverState.skip = 0;
+        discoverState.metas = [];
+        discoverState.exhausted = false;
+        var skeletonCards = '';
+        for (var i = 0; i < 12; i++) {
+          skeletonCards += '<div><div class="skeleton-poster"></div>' +
+            '<div class="skeleton-line"></div><div class="skeleton-line short"></div></div>';
+        }
+        resultsEl.innerHTML = '<div class="skeleton-grid" aria-hidden="true">' + skeletonCards + '</div>';
+      } else {
+        var btn = document.getElementById('discover-more');
+        if (btn) { btn.disabled = true; btn.textContent = 'Memuat…'; }
+      }
+      var cat = entry.catalog;
+      var extras = [];
+      if (discoverState.genre) extras.push('genre=' + encodeURIComponent(discoverState.genre));
+      if (discoverState.skip > 0) extras.push('skip=' + discoverState.skip);
+      var url = baseOf(entry.addon.manifestUrl) + '/catalog/' + cat.type + '/' + cat.id +
+        (extras.length ? '/' + extras.join('&') : '') + '.json';
+      try {
+        var data = await fetchJSON(url);
+        if (seq !== renderSeq) return;
+        var metas = (data && data.metas) || [];
+        if (!metas.length) discoverState.exhausted = true;
+        var seen = {};
+        discoverState.metas.forEach(function (m) { seen[m.id] = true; });
+        metas.forEach(function (m) {
+          if (m && m.id && !seen[m.id]) {
+            discoverState.metas.push(m);
+            seen[m.id] = true;
+          }
+        });
+        discoverState.skip = discoverState.metas.length;
+        discoverState.loaded = true;
+        renderGrid();
+      } catch (e) {
+        if (seq !== renderSeq) return;
+        if (append) {
+          renderGrid();
+          toast('Gagal memuat judul berikutnya. Coba lagi.');
+        } else {
+          resultsEl.innerHTML =
+            '<div class="empty-state"><h2>Katalog tidak bisa dimuat</h2>' +
+            '<p>Add-on ' + esc(entry.addon.manifest.name) + ' tidak terjangkau saat ini. ' +
+            'Coba lagi nanti, atau pilih katalog lain.</p>' +
+            '<button type="button" class="btn btn-primary" id="discover-retry">Coba lagi</button></div>';
+          var retry = document.getElementById('discover-retry');
+          if (retry) {
+            retry.addEventListener('click', function () { loadPage(false); });
+          }
+        }
+      }
+    }
+
+    typeBtns.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var type = btn.getAttribute('data-discover-type');
+        if (type === discoverState.type && discoverState.loaded) return;
+        discoverState.type = type;
+        discoverState.catalogKey = null;
+        discoverState.genre = '';
+        discoverState.loaded = false;
+        syncTypeButtons();
+        syncCatalogOptions();
+        loadPage(false);
+      });
+    });
+    catalogSelect.addEventListener('change', function () {
+      discoverState.catalogKey = catalogSelect.value;
+      discoverState.genre = '';
+      discoverState.loaded = false;
+      syncGenreOptions(currentEntry());
+      loadPage(false);
+    });
+    genreSelect.addEventListener('change', function () {
+      discoverState.genre = genreSelect.value;
+      discoverState.loaded = false;
+      loadPage(false);
+    });
+
+    syncTypeButtons();
+    await ensureManifests();
+    if (seq !== renderSeq) return;
+    syncCatalogOptions();
+    if (discoverState.loaded && discoverState.metas.length) renderGrid();
+    else loadPage(false);
   }
 
   /* ---------------- View: Detail ---------------- */
@@ -466,15 +705,26 @@
       (genres.length ? '<div class="chip-row">' + genres.map(function (g) {
         return '<span class="chip">' + esc(g) + '</span>';
       }).join('') + '</div>' : '') +
-      (meta.description ? '<p class="detail-desc">' + esc(meta.description) + '</p>' : '') +
-      (director ? '<p class="detail-credits"><strong>Sutradara:</strong> ' + esc(director) + '</p>' : '') +
-      (cast ? '<p class="detail-credits"><strong>Pemeran:</strong> ' + esc(cast) + '</p>' : '') +
       '</div></div></section>';
 
+    var aboutHTML = '';
+    if (meta.description || director || cast) {
+      aboutHTML = '<section class="about-panel"><h2 class="section-title">Sinopsis</h2>' +
+        (meta.description ? '<p class="detail-desc">' + esc(meta.description) + '</p>' : '') +
+        (director ? '<p class="detail-credits"><strong>Sutradara:</strong> ' + esc(director) + '</p>' : '') +
+        (cast ? '<p class="detail-credits"><strong>Pemeran:</strong> ' + esc(cast) + '</p>' : '') +
+        '</section>';
+    }
+
     var isSeries = type === 'series' && Array.isArray(meta.videos) && meta.videos.length;
+    var hasMain = !!(aboutHTML || isSeries);
     app.innerHTML = heroHTML +
+      '<div class="detail-grid' + (hasMain ? '' : ' detail-grid-single') + '">' +
+      '<div class="detail-main">' + aboutHTML +
       (isSeries ? '<h2 class="section-title">Episode</h2><div id="episodes"></div>' : '') +
-      '<h2 class="section-title">Stream</h2><div id="streams"></div>';
+      '</div>' +
+      '<aside class="stream-panel"><h2 class="section-title">Stream</h2><div id="streams"></div></aside>' +
+      '</div>';
 
     if (isSeries) {
       renderEpisodes(meta, type, seq);
@@ -536,7 +786,9 @@
       var label = btn.querySelector('.episode-title').textContent;
       loadStreams(typeRef, episodeId, (metaRef.name || '') + ' — ' + label, seqRef);
       var streamsEl = document.getElementById('streams');
-      if (streamsEl) streamsEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (streamsEl && window.innerWidth < 1100) {
+        streamsEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
     }
 
     tabs.forEach(function (tab) {
@@ -688,7 +940,7 @@
 
   function viewPlayer() {
     var seq = ++renderSeq;
-    setActiveNav('home');
+    setActiveNav('');
     if (!playerState || !playerState.stream || !playerState.stream.url) {
       location.hash = '#/';
       return;
@@ -697,11 +949,12 @@
     var backHash = playerState.backHash || '#/';
 
     app.innerHTML =
-      '<div class="player-head">' +
-      '<button type="button" class="btn" id="player-back">' +
-      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg>' +
-      'Kembali</button>' +
-      '<div><h1 class="player-title">' + esc(playerState.contextTitle || 'Memutar') + '</h1>' +
+      '<div class="player-shell">' +
+      '<div class="player-top">' +
+      '<button type="button" class="player-back" id="player-back">' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg>' +
+      '<span>Kembali</span></button>' +
+      '<div class="player-heading"><h1 class="player-title">' + esc(playerState.contextTitle || 'Memutar') + '</h1>' +
       '<p class="player-stream-name">' + esc(stream.name || 'Stream') + '</p></div>' +
       '</div>' +
       '<div class="video-wrap">' +
@@ -714,11 +967,12 @@
       '</div></div>' +
       '</div>' +
       '<div class="player-bar">' +
+      '<svg class="subtitle-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M6 12h4M13 12h5M6 15.5h7M16 15.5h2"/></svg>' +
       '<label for="subtitle-select">Subtitle</label>' +
       '<select id="subtitle-select" class="text-input" disabled>' +
       '<option value="">Memuat daftar subtitle…</option></select>' +
       '<span class="player-status" id="subtitle-status"></span>' +
-      '</div>';
+      '</div></div>';
 
     var video = document.getElementById('video');
     var loadingEl = document.getElementById('video-loading');
@@ -953,6 +1207,7 @@
         var removed = addons.splice(index, 1)[0];
         saveAddons();
         renderAddonList();
+        updateSidebarCount();
         toast('Add-on ' + ((removed.manifest && removed.manifest.name) || '') + ' dihapus.');
       });
     });
@@ -983,7 +1238,7 @@
     app.innerHTML =
       '<p class="eyebrow">Pengaturan</p>' +
       '<h1 class="page-title">Add-on</h1>' +
-      '<p class="page-sub">Kosongan datang dalam keadaan kosong. Katalog, stream, dan subtitle ' +
+      '<p class="page-sub">Joyplay datang dalam keadaan kosong. Katalog, stream, dan subtitle ' +
       'semuanya datang dari add-on yang kamu pasang di sini. Daftarnya tersimpan hanya di browser ini.</p>' +
       '<section class="addon-form-card">' +
       '<h2>Pasang add-on</h2>' +
@@ -1040,6 +1295,7 @@
         addons.push({ manifestUrl: url, manifest: manifest });
         saveAddons();
         renderAddonList();
+        updateSidebarCount();
         input.value = '';
         status.textContent = 'Add-on “' + manifest.name + '” terpasang.';
         status.classList.add('ok');
@@ -1071,8 +1327,11 @@
     var parts = hash.replace(/^#\//, '').split('/');
     var page = parts[0] || '';
     window.scrollTo(0, 0);
+    document.body.classList.toggle('player-mode', page === 'player');
     if (page === 'addons') {
       viewAddons();
+    } else if (page === 'discover') {
+      viewDiscover();
     } else if (page === 'search') {
       viewSearch(decodeURIComponent(parts.slice(1).join('/') || ''));
     } else if (page === 'detail') {
@@ -1097,5 +1356,6 @@
   });
 
   window.addEventListener('hashchange', route);
+  updateSidebarCount();
   route();
 })();

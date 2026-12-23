@@ -3,38 +3,54 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Kosongan — Media Player</title>
+  <title>Joyplay</title>
   <meta name="description" content="Pemutar media kosong ala Stremio. Pasang add-on sendiri, tonton dari katalognya.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
-  <header class="site-header">
-    <div class="header-inner">
-      <a class="wordmark" href="#/" aria-label="Kosongan, ke beranda">Kosongan<span class="wordmark-dot">.</span></a>
-      <nav class="main-nav" aria-label="Navigasi utama">
-        <a href="#/" data-nav="home">Beranda</a>
-        <a href="#/addons" data-nav="addons">Add-on</a>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="#/" aria-label="Joyplay, ke beranda">Joyplay<span class="brand-dot">.</span></a>
+      <nav class="side-nav" aria-label="Navigasi utama">
+        <a class="side-link" href="#/" data-nav="home">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.8V21h14V9.8"/><path d="M9.5 21v-5.5h5V21"/></svg>
+          <span>Beranda</span>
+        </a>
+        <a class="side-link" href="#/discover" data-nav="discover">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg>
+          <span>Jelajah</span>
+        </a>
+        <a class="side-link" href="#/addons" data-nav="addons">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>
+          <span>Add-on</span>
+        </a>
       </nav>
-      <form id="search-form" class="search-form" role="search">
-        <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.8-3.8"></path></svg>
-        <input id="search-input" type="search" placeholder="Cari film atau series…" autocomplete="off" aria-label="Cari film atau series">
-      </form>
+      <div class="sidebar-foot">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>
+        <span id="addon-count">0 add-on terpasang</span>
+      </div>
+    </aside>
+
+    <div class="main-col">
+      <header class="topbar">
+        <a class="mobile-brand" href="#/" aria-label="Joyplay, ke beranda">Joyplay<span class="brand-dot">.</span></a>
+        <form id="search-form" class="search-form" role="search">
+          <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.8-3.8"></path></svg>
+          <input id="search-input" type="search" placeholder="Cari film atau series…" autocomplete="off" aria-label="Cari film atau series">
+        </form>
+      </header>
+
+      <main id="app" class="app"></main>
     </div>
-  </header>
-
-  <main id="app" class="app"></main>
-
-  <footer class="site-footer">
-    <p>Kosongan adalah pemutar kosong. Semua katalog, stream, dan subtitle datang dari add-on yang kamu pasang sendiri, tersimpan hanya di browser ini.</p>
-  </footer>
+  </div>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <noscript><p style="padding:2rem;text-align:center">Kosongan butuh JavaScript untuk berjalan. Aktifkan JavaScript di browser kamu, ya.</p></noscript>
+  <noscript><p style="padding:2rem;text-align:center">Joyplay butuh JavaScript untuk berjalan. Aktifkan JavaScript di browser kamu, ya.</p></noscript>
 </body>
 </html>
