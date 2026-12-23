@@ -2374,8 +2374,9 @@
         return '<option value="' + rate + '"' + (rate === 1 ? ' selected' : '') + '>' + rate + 'x</option>';
       }).join('') +
       '</select>' +
-      '<label class="control-label" id="audio-label" for="audio-select" hidden>Audio</label>' +
-      '<select id="audio-select" class="control-select" aria-label="Trek audio" hidden></select>' +
+      '<button type="button" class="control-btn control-btn-text" id="btn-audio" aria-label="Audio / Dubbing" aria-expanded="false">' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.4 5.6a9 9 0 0 1 0 12.8"/></svg>' +
+      '<span>Audio</span></button>' +
       '<button type="button" class="control-btn control-btn-text" id="btn-subtitle" aria-label="Subtitle" aria-expanded="false">' +
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M6 12h4M13 12h5M6 15.5h7M16 15.5h2"/></svg>' +
       '<span>Subtitle</span></button>' +
@@ -2387,6 +2388,12 @@
       '<button type="button" class="control-btn" id="btn-fullscreen" aria-label="Layar penuh">' +
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>' +
       '</button>' +
+      '</div>' +
+      '<div class="subtitle-panel audio-panel" id="audio-panel" hidden>' +
+      '<label for="audio-select">Bahasa dubbing</label>' +
+      '<select id="audio-select" class="text-input" aria-label="Trek audio / dubbing" disabled>' +
+      '<option value="">Memuat trek audio…</option></select>' +
+      '<span class="player-status" id="audio-status">Menunggu daftar trek audio dari stream…</span>' +
       '</div>' +
       '<div class="subtitle-panel" id="subtitle-panel" hidden>' +
       '<label for="subtitle-select">Bahasa subtitle</label>' +
@@ -2431,6 +2438,7 @@
     var muteBtn = document.getElementById('btn-mute');
     var volumeBar = document.getElementById('volume-bar');
     var hls = null;
+    var manualAudioIndex = null;
     var subtitleBlobUrl = null;
     var failed = false;
     var scrubbing = false;
@@ -2539,10 +2547,26 @@
 
     var subtitleBtn = document.getElementById('btn-subtitle');
     var subtitlePanel = document.getElementById('subtitle-panel');
+    var audioBtn = document.getElementById('btn-audio');
+    var audioPanel = document.getElementById('audio-panel');
     subtitleBtn.addEventListener('click', function () {
       subtitlePanel.hidden = !subtitlePanel.hidden;
       subtitleBtn.setAttribute('aria-expanded', String(!subtitlePanel.hidden));
-      if (!subtitlePanel.hidden) syncPlayerSubtitleSizeUI();
+      if (!subtitlePanel.hidden) {
+        audioPanel.hidden = true;
+        audioBtn.setAttribute('aria-expanded', 'false');
+        syncPlayerSubtitleSizeUI();
+      }
+      showControls();
+    });
+    audioBtn.addEventListener('click', function () {
+      audioPanel.hidden = !audioPanel.hidden;
+      audioBtn.setAttribute('aria-expanded', String(!audioPanel.hidden));
+      if (!audioPanel.hidden) {
+        subtitlePanel.hidden = true;
+        subtitleBtn.setAttribute('aria-expanded', 'false');
+        populateAudioTracks();
+      }
       showControls();
     });
 
@@ -2716,29 +2740,44 @@
       }
     });
 
+    function audioTrackLabel(name, lang, index, isDefault) {
+      var label = String(name || '').trim();
+      var language = lang ? langLabel(lang) : '';
+      if (!label) label = language || ('Audio ' + (index + 1));
+      else if (language && label.toLowerCase().indexOf(language.toLowerCase()) === -1 &&
+          !/^[a-z]{2,3}(-[a-z]{2})?$/i.test(label)) {
+        label += ' · ' + language;
+      }
+      if ((isDefault || isOriginalText(label)) && !/original/i.test(label)) {
+        label += ' · Original';
+      }
+      return label;
+    }
+
     function populateAudioTracks() {
       var select = document.getElementById('audio-select');
-      var label = document.getElementById('audio-label');
+      var status = document.getElementById('audio-status');
       if (!select) return;
       var tracks = [];
       var applyTrack = null;
-      if (hls && hls.audioTracks && hls.audioTracks.length > 1) {
+      if (hls && hls.audioTracks && hls.audioTracks.length) {
         tracks = hls.audioTracks.map(function (track, i) {
+          var isDefault = !!(track.default || track.autoselect);
           return {
             index: i,
             lang: track.lang || '',
-            isDefault: !!(track.default || track.autoselect),
-            label: track.name || langLabel(track.lang) || ('Audio ' + (i + 1))
+            isDefault: isDefault,
+            label: audioTrackLabel(track.name, track.lang, i, isDefault)
           };
         });
         applyTrack = function (index) { hls.audioTrack = index; };
-      } else if (video.audioTracks && video.audioTracks.length > 1) {
+      } else if (video.audioTracks && video.audioTracks.length) {
         tracks = Array.prototype.slice.call(video.audioTracks).map(function (track, i) {
           return {
             index: i,
             lang: track.language || '',
             isDefault: !!track.enabled,
-            label: track.label || langLabel(track.language) || ('Audio ' + (i + 1))
+            label: audioTrackLabel(track.label, track.language, i, !!track.enabled)
           };
         });
         applyTrack = function (index) {
@@ -2747,19 +2786,40 @@
           });
         };
       }
-      if (!tracks.length || !applyTrack) return;
-      var chosen = pickAudioTrack(tracks);
+      if (!tracks.length || !applyTrack) {
+        select.innerHTML = '<option value="">Tidak ada pilihan trek audio</option>';
+        select.disabled = true;
+        if (status) {
+          status.textContent = 'Stream ini tidak menampilkan trek audio terpisah di browser, ' +
+            'jadi dubbingnya mengikuti audio bawaan stream.';
+        }
+        return;
+      }
+      var chosen = (manualAudioIndex != null
+        ? tracks.filter(function (t) { return t.index === manualAudioIndex; })[0]
+        : null) || pickAudioTrack(tracks);
       var visible = tracks.filter(function (t) { return audioTrackVisible(t, chosen); });
       select.innerHTML = visible.map(function (t) {
         return '<option value="' + t.index + '">' + esc(t.label) + '</option>';
       }).join('');
+      select.disabled = visible.length < 2;
       if (chosen) {
         applyTrack(chosen.index);
         select.value = String(chosen.index);
       }
-      select.hidden = false;
-      if (label) label.hidden = false;
-      select.onchange = function () { applyTrack(Number(select.value)); };
+      if (status) {
+        status.textContent = tracks.length > 1
+          ? 'Ada ' + tracks.length + ' trek audio. Aktif: ' + (chosen ? chosen.label : '-') + '.'
+          : 'Stream ini hanya punya satu trek audio: ' + tracks[0].label + '.';
+      }
+      select.onchange = function () {
+        manualAudioIndex = Number(select.value);
+        applyTrack(manualAudioIndex);
+        var picked = tracks.filter(function (t) {
+          return t.index === Number(select.value);
+        })[0];
+        if (status && picked) status.textContent = 'Audio aktif: ' + picked.label + '.';
+      };
     }
 
     var url = stream.url;
@@ -2780,6 +2840,8 @@
       });
     } else {
       video.src = url;
+      video.addEventListener('loadedmetadata', populateAudioTracks);
+      video.addEventListener('canplay', populateAudioTracks);
     }
     var playPromise = video.play();
     if (playPromise && playPromise.catch) playPromise.catch(function () { /* autoplay diblokir, user tekan play */ });
