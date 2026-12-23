@@ -6,7 +6,9 @@
 
   var LS_ADDONS = 'kosongan.addons.v1';
   var LS_SEEDED = 'kosongan.seeded.v1';
+  var LS_SEEDED_SUBS = 'kosongan.seeded.subs.v1';
   var DEFAULT_ADDON_URL = 'https://v3-cinemeta.strem.io/manifest.json';
+  var DEFAULT_SUBS_URL = 'https://opensubtitles-v3.strem.io/manifest.json';
 
   var app = document.getElementById('app');
   var renderSeq = 0;
@@ -114,13 +116,22 @@
     } catch (e) { list = []; }
     if (!Array.isArray(list)) list = [];
     try {
+      var changed = false;
       if (!localStorage.getItem(LS_SEEDED)) {
         if (!list.some(function (a) { return a.manifestUrl === DEFAULT_ADDON_URL; })) {
           list.unshift({ manifestUrl: DEFAULT_ADDON_URL, manifest: null });
         }
         localStorage.setItem(LS_SEEDED, '1');
-        localStorage.setItem(LS_ADDONS, JSON.stringify(list));
+        changed = true;
       }
+      if (!localStorage.getItem(LS_SEEDED_SUBS)) {
+        if (!list.some(function (a) { return a.manifestUrl === DEFAULT_SUBS_URL; })) {
+          list.push({ manifestUrl: DEFAULT_SUBS_URL, manifest: null });
+        }
+        localStorage.setItem(LS_SEEDED_SUBS, '1');
+        changed = true;
+      }
+      if (changed) localStorage.setItem(LS_ADDONS, JSON.stringify(list));
     } catch (e) { /* localStorage tidak tersedia, lanjut tanpa simpan */ }
     return list;
   }
