@@ -2509,9 +2509,6 @@
         return '<option value="' + rate + '"' + (rate === 1 ? ' selected' : '') + '>' + rate + 'x</option>';
       }).join('') +
       '</select>' +
-      '<button type="button" class="control-btn control-btn-text" id="btn-audio" aria-label="Audio / Dubbing" aria-expanded="false">' +
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.4 5.6a9 9 0 0 1 0 12.8"/></svg>' +
-      '<span>Audio</span></button>' +
       '<button type="button" class="control-btn control-btn-text" id="btn-subtitle" aria-label="Subtitle" aria-expanded="false">' +
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M6 12h4M13 12h5M6 15.5h7M16 15.5h2"/></svg>' +
       '<span>Subtitle</span></button>' +
@@ -2524,14 +2521,12 @@
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>' +
       '</button>' +
       '</div>' +
-      '<div class="subtitle-panel audio-panel" id="audio-panel" hidden>' +
-      '<label for="audio-select">Bahasa dubbing</label>' +
-      '<select id="audio-select" class="text-input" aria-label="Trek audio / dubbing" disabled>' +
-      '<option value="">Memuat trek audio…</option></select>' +
-      '<span class="player-status" id="audio-status">Menunggu daftar trek audio dari stream…</span>' +
-      '</div>' +
       '<div class="subtitle-panel" id="subtitle-panel" hidden>' +
+      '<div class="subtitle-panel-head">' +
       '<label for="subtitle-select">Bahasa subtitle</label>' +
+      '<button type="button" class="panel-close" id="subtitle-close" aria-label="Tutup panel subtitle">' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>' +
+      '</button></div>' +
       '<select id="subtitle-select" class="text-input" disabled>' +
       '<option value="">Memuat daftar subtitle…</option></select>' +
       '<div class="subtitle-size-control">' +
@@ -2555,6 +2550,7 @@
       '<label for="subtitle-position">Posisi dari bawah <span id="subtitle-position-value">' + esc(cfg.subtitlePosition) + '%</span></label>' +
       '<input type="range" id="subtitle-position" min="0" max="40" step="1" value="' + esc(cfg.subtitlePosition) + '">' +
       '<span class="player-status" id="subtitle-status"></span>' +
+      '<button type="button" class="btn btn-primary subtitle-done" id="subtitle-done">Selesai</button>' +
       '</div>' +
       '</div></div></div>';
 
@@ -2573,7 +2569,6 @@
     var muteBtn = document.getElementById('btn-mute');
     var volumeBar = document.getElementById('volume-bar');
     var hls = null;
-    var manualAudioIndex = null;
     var subtitleBlobUrl = null;
     var failed = false;
     var scrubbing = false;
@@ -2709,28 +2704,19 @@
 
     var subtitleBtn = document.getElementById('btn-subtitle');
     var subtitlePanel = document.getElementById('subtitle-panel');
-    var audioBtn = document.getElementById('btn-audio');
-    var audioPanel = document.getElementById('audio-panel');
+    function closeSubtitlePanel() {
+      subtitlePanel.hidden = true;
+      subtitleBtn.setAttribute('aria-expanded', 'false');
+      showControls();
+    }
     subtitleBtn.addEventListener('click', function () {
       subtitlePanel.hidden = !subtitlePanel.hidden;
       subtitleBtn.setAttribute('aria-expanded', String(!subtitlePanel.hidden));
-      if (!subtitlePanel.hidden) {
-        audioPanel.hidden = true;
-        audioBtn.setAttribute('aria-expanded', 'false');
-        syncPlayerSubtitleSizeUI();
-      }
+      if (!subtitlePanel.hidden) syncPlayerSubtitleSizeUI();
       showControls();
     });
-    audioBtn.addEventListener('click', function () {
-      audioPanel.hidden = !audioPanel.hidden;
-      audioBtn.setAttribute('aria-expanded', String(!audioPanel.hidden));
-      if (!audioPanel.hidden) {
-        subtitlePanel.hidden = true;
-        subtitleBtn.setAttribute('aria-expanded', 'false');
-        populateAudioTracks();
-      }
-      showControls();
-    });
+    document.getElementById('subtitle-close').addEventListener('click', closeSubtitlePanel);
+    document.getElementById('subtitle-done').addEventListener('click', closeSubtitlePanel);
 
     function seekBy(seconds) {
       if (!isFinite(video.duration)) return;
@@ -2895,13 +2881,7 @@
         if (seq !== renderSeq || video.paused || video.muted || video.volume === 0) return;
         var decoded = video.webkitAudioDecodedByteCount;
         if (typeof decoded === 'number' && decoded === 0 && video.currentTime > 2) {
-          var status = document.getElementById('audio-status');
-          if (status) {
-            status.textContent = 'Video jalan tapi tidak ada audio yang terdekode. ' +
-              'Kemungkinan codec audionya AC3/EAC3/DTS yang tidak bisa diputar browser ini. ' +
-              'Kembali ke Pilih Server dan ambil server AAC/2.0.';
-          }
-          toast('Stream ini bisu di browser (codec audio tidak didukung). Pilih server AAC ya.');
+          toast('Stream ini bisu di browser (codec audio tidak didukung). Kembali dan pilih server AAC ya.');
           showControls();
         }
       }, 4000);
@@ -2932,20 +2912,19 @@
       return label;
     }
 
+    // Tanpa tombol audio: trek dipilih otomatis sesuai pengaturan dubbing
+    // kalau stream-nya memang memisahkan trek (HLS). File langsung di
+    // Chrome tidak bisa diganti treknya, itu ditangani urutan server.
     function populateAudioTracks() {
-      var select = document.getElementById('audio-select');
-      var status = document.getElementById('audio-status');
-      if (!select) return;
       var tracks = [];
       var applyTrack = null;
       if (hls && hls.audioTracks && hls.audioTracks.length) {
         tracks = hls.audioTracks.map(function (track, i) {
-          var isDefault = !!(track.default || track.autoselect);
           return {
             index: i,
             lang: track.lang || '',
-            isDefault: isDefault,
-            label: audioTrackLabel(track.name, track.lang, i, isDefault)
+            isDefault: !!(track.default || track.autoselect),
+            label: track.name || track.lang || ''
           };
         });
         applyTrack = function (index) { hls.audioTrack = index; };
@@ -2955,7 +2934,7 @@
             index: i,
             lang: track.language || '',
             isDefault: !!track.enabled,
-            label: audioTrackLabel(track.label, track.language, i, !!track.enabled)
+            label: track.label || track.language || ''
           };
         });
         applyTrack = function (index) {
@@ -2964,46 +2943,9 @@
           });
         };
       }
-      if (!tracks.length || !applyTrack) {
-        select.innerHTML = '<option value="">Tidak ada pilihan trek audio</option>';
-        select.disabled = true;
-        if (status) {
-          var streamText = ((stream && stream.name) || '') + ' ' +
-            ((stream && stream.description) || stream.title || '');
-          status.textContent = /dual|multi|hindi/i.test(streamText)
-            ? 'File ini multi-audio, tapi Chrome tidak bisa mengganti trek audio file, ' +
-              'jadi yang bunyi trek bawaan file (sering Hindi). Kembali ke Pilih Server ' +
-              'dan ambil server English/Original, urutannya sudah Joy naikkan ke atas.'
-            : 'Stream ini tidak menampilkan trek audio terpisah di browser, ' +
-              'jadi dubbingnya mengikuti audio bawaan stream.';
-        }
-        return;
-      }
-      var chosen = (manualAudioIndex != null
-        ? tracks.filter(function (t) { return t.index === manualAudioIndex; })[0]
-        : null) || pickAudioTrack(tracks);
-      var visible = tracks.filter(function (t) { return audioTrackVisible(t, chosen); });
-      select.innerHTML = visible.map(function (t) {
-        return '<option value="' + t.index + '">' + esc(t.label) + '</option>';
-      }).join('');
-      select.disabled = visible.length < 2;
-      if (chosen) {
-        applyTrack(chosen.index);
-        select.value = String(chosen.index);
-      }
-      if (status) {
-        status.textContent = tracks.length > 1
-          ? 'Ada ' + tracks.length + ' trek audio. Aktif: ' + (chosen ? chosen.label : '-') + '.'
-          : 'Stream ini hanya punya satu trek audio: ' + tracks[0].label + '.';
-      }
-      select.onchange = function () {
-        manualAudioIndex = Number(select.value);
-        applyTrack(manualAudioIndex);
-        var picked = tracks.filter(function (t) {
-          return t.index === Number(select.value);
-        })[0];
-        if (status && picked) status.textContent = 'Audio aktif: ' + picked.label + '.';
-      };
+      if (!tracks.length || !applyTrack) return;
+      var chosen = pickAudioTrack(tracks);
+      if (chosen) applyTrack(chosen.index);
     }
 
     var url = stream.url;

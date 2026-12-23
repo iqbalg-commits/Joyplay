@@ -1733,3 +1733,12 @@ body.player-mode .app { padding: 0; max-width: none; }
   html { scroll-behavior: auto; }
 }
 .stream-audio-warn { color: #ffb35c; }
+.subtitle-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.panel-close {
+  flex: none; width: 36px; height: 36px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: var(--panel-3); color: var(--text);
+  border: 1px solid var(--line);
+}
+.panel-close svg { width: 17px; height: 17px; }
+.subtitle-done { width: 100%; margin-top: 6px; }
