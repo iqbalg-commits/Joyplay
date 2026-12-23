@@ -454,6 +454,47 @@
     return score;
   }
 
+
+  var codecProbe = null;
+  function browserCanPlay(mime) {
+    try {
+      if (!codecProbe) codecProbe = document.createElement('video');
+      return !!codecProbe.canPlayType(mime);
+    } catch (e) { return false; }
+  }
+
+  // Server yang jelas tidak bisa diputar browser disembunyikan dari
+  // daftar: torrent tanpa URL langsung, tautan eksternal/YouTube,
+  // ditandai notWebReady atau butuh header khusus, kontainer yang
+  // tidak didukung browser (MKV/AVI/MPD dan kawan-kawan), dan codec
+  // yang browser ini memang tidak bisa dekode (mis. DTS, atau
+  // HEVC/AC3 bila perangkat tidak mendukungnya). URL tanpa ekstensi
+  // tetap ditampilkan karena formatnya tidak bisa dipastikan.
+  function isBrowserPlayableStream(stream) {
+    if (!stream || !stream.url) return false;
+    var url = String(stream.url);
+    if (!/^https?:\/\//i.test(url)) return false;
+    var hints = stream.behaviorHints || {};
+    if (hints.notWebReady) return false;
+    if (hints.proxyHeaders && (hints.proxyHeaders.request || hints.proxyHeaders.response)) return false;
+    var text = (url + ' ' + (stream.name || '') + ' ' +
+      (stream.description || '') + ' ' + (stream.title || '')).toLowerCase();
+    if (/\.(mkv|avi|wmv|flv|mov|m2ts|mpg|mpeg|3gp|rmvb|divx|vob|mpd)(\?|#|\s|$)/.test(text)) return false;
+    if (/\.(ts)(\?|#)/.test(url.toLowerCase())) return false;
+    if (/\bdts(-hd)?\b|dts:x/.test(text)) return false;
+    if (/\b(hevc|h\.?265|x265)\b/.test(text) &&
+        !browserCanPlay('video/mp4; codecs="hvc1.1.6.L93.B0"') &&
+        !browserCanPlay('video/mp4; codecs="hev1.1.6.L93.B0"')) return false;
+    if (/\b(eac3|e-ac-3|ddp|dolby digital plus)\b/.test(text) &&
+        !browserCanPlay('audio/mp4; codecs="ec-3"')) return false;
+    if (/\b(ac3|ac-3|dolby digital)\b/.test(text) &&
+        !/dolby digital plus/.test(text) &&
+        !browserCanPlay('audio/mp4; codecs="ac-3"')) return false;
+    if (/\bav1\b/.test(text) &&
+        !browserCanPlay('video/mp4; codecs="av01.0.05M.08"')) return false;
+    return true;
+  }
+
   function sortStreamsByAudio(streams) {
     return (streams || []).map(function (stream, i) {
       return { stream: stream, i: i, score: streamAudioScore(stream) };
@@ -1040,7 +1081,7 @@
         var data = await fetchJSON(
           baseOf(providers[i].manifestUrl) + '/stream/' + opts.type + '/' + opts.videoId + '.json'
         );
-        var streams = ((data && data.streams) || []).filter(function (s) { return s && s.url; });
+        var streams = sortStreamsByAudio(((data && data.streams) || []).filter(isBrowserPlayableStream));
         if (streams.length) {
           playerState = {
             stream: streams[0],
@@ -2088,13 +2129,16 @@
 
     var pending = providers.length;
     var totalStreams = 0;
+    var hiddenStreams = 0;
     var failedProviders = 0;
     function finishProvider() {
       pending -= 1;
       if (pending > 0 || totalStreams > 0) return;
       container.innerHTML =
         '<div class="empty-state"><h2>Tidak ada stream ditemukan</h2>' +
-        '<p>' + (failedProviders
+        '<p>' + (hiddenStreams
+          ? 'Semua server dari add-on tidak playable di browser (torrent, MKV, atau codec yang tidak didukung), jadi disembunyikan. '
+          : failedProviders
           ? 'Add-on stream tidak terjangkau atau tidak menyediakan stream untuk judul ini. '
           : 'Add-on stream yang terpasang tidak menyediakan stream untuk judul ini. ') +
         'Coba pasang add-on stream lain di halaman Add-on, lalu kembali ke sini.</p>' +
@@ -2107,12 +2151,17 @@
         if (mySeq !== streamsSeq || viewSeq !== renderSeq) return;
         var groupEl = container.querySelector('[data-stream-group="' + i + '"]');
         if (!groupEl) return;
-        var streams = (data && data.streams) || [];
+        var allStreams = (data && data.streams) || [];
+        var streams = allStreams.filter(isBrowserPlayableStream);
+        var hidden = allStreams.length - streams.length;
+        hiddenStreams += hidden;
         totalStreams += streams.length;
         if (!streams.length) {
           groupEl.innerHTML =
             '<h3 class="stream-group-head">' + esc(addon.manifest.name) + '</h3>' +
-            '<p class="inline-note">Tidak ada stream dari add-on ini untuk judul ini.</p>';
+            '<p class="inline-note">' + (hidden
+              ? hidden + ' server disembunyikan karena tidak playable di browser.'
+              : 'Tidak ada stream dari add-on ini untuk judul ini.') + '</p>';
           finishProvider();
           return;
         }
@@ -2120,7 +2169,10 @@
           '<h3 class="stream-group-head">' + esc(addon.manifest.name) + '</h3>' +
           '<div class="stream-list">' +
           sortStreamsByAudio(streams).map(function (s) { return streamItemHTML(s, type, videoId, context, addon.manifestUrl); }).join('') +
-          '</div>';
+          '</div>' +
+          (hidden
+            ? '<p class="inline-note">' + hidden + ' server tidak playable di browser disembunyikan.</p>'
+            : '');
         bindStreamButtons(groupEl);
         finishProvider();
       }).catch(function () {
