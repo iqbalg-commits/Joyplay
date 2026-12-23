@@ -11,8 +11,23 @@ const MAX_ADDONS = 50;
 const MAX_URL_LENGTH = 2048;
 
 function getKvConfig() {
-  const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || '';
-  const token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || '';
+  let url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || '';
+  let token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || '';
+  if (!url.trim() || !token.trim()) {
+    // Integrasi storage Vercel bisa memberi prefix pada nama variabel,
+    // mis. JOYPLAY_KV_REST_API_URL. Cari pasangan *_KV_REST_API_URL/TOKEN apa pun.
+    for (const key of Object.keys(process.env)) {
+      const m = key.match(/^(.*_)KV_REST_API_URL$/);
+      if (!m) continue;
+      const candidateUrl = process.env[key] || '';
+      const candidateToken = process.env[m[1] + 'KV_REST_API_TOKEN'] || '';
+      if (candidateUrl.trim() && candidateToken.trim()) {
+        url = candidateUrl;
+        token = candidateToken;
+        break;
+      }
+    }
+  }
   if (!url.trim() || !token.trim()) return null;
   try {
     const parsed = new URL(url.trim());
