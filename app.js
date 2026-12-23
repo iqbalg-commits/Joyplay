@@ -2464,24 +2464,15 @@
 
     app.innerHTML =
       '<div class="player-shell">' +
+      '<div class="player-top">' +
+      '<button type="button" class="player-back" id="player-back">' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg>' +
+      '<span>Kembali</span></button>' +
+      '<div class="player-heading"><h1 class="player-title">' + esc(playerState.contextTitle || 'Memutar') + '</h1>' +
+      '<p class="player-stream-name">' + esc(stream.name || 'Stream') + '</p></div>' +
+      '</div>' +
       '<div class="video-wrap" id="video-wrap">' +
       '<video id="video" playsinline></video>' +
-      '<div class="player-topbar" id="player-topbar">' +
-      '<button type="button" class="topbar-btn" id="btn-aspect" aria-label="Ubah rasio layar" title="Rasio layar">' +
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 7h13M17 3l4 4-4 4M16 17H3M7 13l-4 4 4 4"/></svg></button>' +
-      '<button type="button" class="topbar-btn" id="btn-lock" aria-label="Kunci kontrol" title="Kunci kontrol">' +
-      '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5Zm-3 8V7a3 3 0 1 1 6 0v3H9Z"/></svg></button>' +
-      '<button type="button" class="topbar-btn" id="player-back" aria-label="Kembali">' +
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H5M11 6l-6 6 6 6"/></svg></button>' +
-      '</div>' +
-      '<button type="button" class="topbar-btn btn-unlock" id="btn-unlock" aria-label="Buka kunci kontrol" hidden>' +
-      '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5Zm-3 8V7a3 3 0 1 1 6 0v3H9Z"/></svg></button>' +
-      '<div class="player-center" id="player-center">' +
-      '<button type="button" class="center-seek" id="seek-back" aria-label="Mundur 10 detik">' +
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5a7 7 0 1 1-6.32 4"/><path d="M4 4v5h5"/></svg><span>10</span></button>' +
-      '<button type="button" class="center-seek" id="seek-forward" aria-label="Maju 10 detik">' +
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 5a7 7 0 1 0 6.32 4"/><path d="M20 4v5h-5"/></svg><span>10</span></button>' +
-      '</div>' +
       '<div class="video-overlay" id="video-loading"><div><div class="spinner"></div>' +
       '<p style="margin-top:16px">Memuat stream…</p></div></div>' +
       '<div class="video-overlay" id="video-error" hidden><div>' +
@@ -2497,9 +2488,10 @@
       '<button type="button" class="btn btn-primary" id="next-play-now">Putar Sekarang</button>' +
       '</div></div>' +
       '<div class="player-controls" id="player-controls">' +
-      '<h1 class="player-bottom-title">' + esc(playerState.contextTitle || 'Memutar') + '</h1>' +
       '<div class="seek-row">' +
+      '<span class="time-label" id="time-current">0:00</span>' +
       '<input type="range" id="seek-bar" class="seek-bar" min="0" max="1000" value="0" step="1" aria-label="Posisi video">' +
+      '<span class="time-label" id="time-duration">0:00</span>' +
       '</div>' +
       '<div class="controls-row">' +
       '<button type="button" class="control-btn" id="btn-play" aria-label="Putar / jeda">' +
@@ -2510,6 +2502,8 @@
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.4 5.6a9 9 0 0 1 0 12.8"/></svg>' +
       '</button>' +
       '<input type="range" id="volume-bar" class="volume-bar" min="0" max="1" step="0.05" value="1" aria-label="Volume">' +
+      '<span class="controls-spacer"></span>' +
+      '<label class="control-label" for="speed-select">Kecepatan</label>' +
       '<select id="speed-select" class="control-select" aria-label="Kecepatan putar">' +
       [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map(function (rate) {
         return '<option value="' + rate + '"' + (rate === 1 ? ' selected' : '') + '>' + rate + 'x</option>';
@@ -2519,51 +2513,48 @@
       '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 5v14l8-7zM12 5v14l8-7z"/></svg><span>+30</span></button>' +
       '<button type="button" class="control-btn control-btn-text" id="btn-subtitle" aria-label="Subtitle" aria-expanded="false">' +
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M6 12h4M13 12h5M6 15.5h7M16 15.5h2"/></svg>' +
-      '<span class="cc-label">CC</span></button>' +
+      '<span>Subtitle</span></button>' +
       (nextVideo
         ? '<button type="button" class="control-btn control-btn-text" id="btn-next" aria-label="Episode berikutnya">' +
           '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5v14l8-7zM16 5h2.5v14H16z"/></svg>' +
           '<span>Berikutnya</span></button>'
         : '') +
-      '<button type="button" class="control-btn" id="btn-pip" aria-label="Picture in picture" title="Picture in picture">' +
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="12" width="6" height="4" rx="1" fill="currentColor" stroke="none"/></svg>' +
-      '</button>' +
       '<button type="button" class="control-btn" id="btn-fullscreen" aria-label="Layar penuh">' +
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>' +
       '</button>' +
-      '<span class="controls-spacer"></span>' +
-      '<span class="time-label"><span id="time-current">0:00</span> / <span id="time-duration">0:00</span></span>' +
       '</div>' +
-      '</div>' +
-      '<div class="subtitle-overlay" id="subtitle-panel" hidden>' +
-      '<div class="subtitle-live-preview" aria-hidden="true"><span id="subtitle-size-preview-text">Contoh subtitle bahasa Indonesia</span></div>' +
-      '<div class="subtitle-overlay-head">' +
-      '<h2>Subtitle</h2>' +
+      '<div class="subtitle-panel" id="subtitle-panel" hidden>' +
+      '<div class="subtitle-panel-head">' +
+      '<label for="subtitle-select">Bahasa subtitle</label>' +
       '<button type="button" class="panel-close" id="subtitle-close" aria-label="Tutup panel subtitle">' +
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>' +
       '</button></div>' +
-      '<div class="subtitle-columns">' +
-      '<div class="subtitle-lang-col"><p class="subtitle-col-label">Languages</p>' +
-      '<div class="subtitle-lang-list" id="subtitle-lang-list">' +
-      '<p class="inline-note">Memuat…</p></div></div>' +
-      '<div class="subtitle-entry-col"><p class="subtitle-col-label">Subtitle</p>' +
-      '<div class="subtitle-entry-list" id="subtitle-entry-list"></div></div>' +
-      '</div>' +
-      '<div class="subtitle-overlay-foot">' +
-      '<span class="foot-label">Ukuran</span>' +
-      '<button type="button" class="foot-step" id="subtitle-size-down" aria-label="Perkecil ukuran subtitle">−</button>' +
+      '<select id="subtitle-select" class="text-input" disabled>' +
+      '<option value="">Memuat daftar subtitle…</option></select>' +
+      '<div class="subtitle-size-control">' +
+      '<div class="subtitle-size-head">' +
+      '<label for="subtitle-size">Ukuran subtitle</label>' +
+      '<span class="subtitle-size-value" id="subtitle-size-value">' +
+      esc(clampSubtitleSize(cfg.subtitleSize)) + '%</span></div>' +
+      '<div class="subtitle-size-row">' +
+      '<button type="button" class="subtitle-size-step" id="subtitle-size-down" ' +
+      'aria-label="Perkecil ukuran subtitle">−</button>' +
+      '<span class="subtitle-size-end">Kecil</span>' +
       '<input type="range" id="subtitle-size" min="50" max="200" step="5" value="' +
       esc(clampSubtitleSize(cfg.subtitleSize)) + '" aria-label="Ukuran subtitle">' +
-      '<button type="button" class="foot-step" id="subtitle-size-up" aria-label="Perbesar ukuran subtitle">+</button>' +
-      '<span class="subtitle-size-value" id="subtitle-size-value">' +
-      esc(clampSubtitleSize(cfg.subtitleSize)) + '%</span>' +
-      '<span class="foot-label">Posisi</span>' +
-      '<input type="range" id="subtitle-position" min="0" max="40" step="1" value="' + esc(cfg.subtitlePosition) + '" aria-label="Posisi subtitle dari bawah">' +
-      '<span class="subtitle-size-value" id="subtitle-position-value">' + esc(cfg.subtitlePosition) + '%</span>' +
+      '<span class="subtitle-size-end">Besar</span>' +
+      '<button type="button" class="subtitle-size-step" id="subtitle-size-up" ' +
+      'aria-label="Perbesar ukuran subtitle">+</button>' +
+      '</div>' +
+      '<div class="subtitle-size-preview" aria-hidden="true">' +
+      '<span id="subtitle-size-preview-text">Contoh subtitle bahasa Indonesia</span></div>' +
+      '</div>' +
+      '<label for="subtitle-position">Posisi dari bawah <span id="subtitle-position-value">' + esc(cfg.subtitlePosition) + '%</span></label>' +
+      '<input type="range" id="subtitle-position" min="0" max="40" step="1" value="' + esc(cfg.subtitlePosition) + '">' +
       '<span class="player-status" id="subtitle-status"></span>' +
       '<button type="button" class="btn btn-primary subtitle-done" id="subtitle-done">Selesai</button>' +
-      '</div></div>' +
-      '</div></div>';
+      '</div>' +
+      '</div></div></div>';
 
     var wrap = document.getElementById('video-wrap');
     var video = document.getElementById('video');
@@ -2608,7 +2599,7 @@
       loadingEl.hidden = true;
       errorText.textContent = message;
       errorEl.hidden = false;
-      setChromeVisible(true);
+      controlsEl.classList.add('visible');
     }
 
     function progressEntry() {
@@ -2644,21 +2635,12 @@
       iconPause.hidden = !playing;
     }
 
-    var controlsLocked = false;
-    function setChromeVisible(visible) {
-      controlsEl.classList.toggle('visible', visible);
-      var topbar = document.getElementById('player-topbar');
-      var center = document.getElementById('player-center');
-      if (topbar) topbar.classList.toggle('visible', visible);
-      if (center) center.classList.toggle('visible', visible);
-    }
     function showControls() {
-      if (controlsLocked) { setChromeVisible(false); return; }
-      setChromeVisible(true);
+      controlsEl.classList.add('visible');
       clearTimeout(hideTimer);
       if (!video.paused && !video.ended) {
         hideTimer = setTimeout(function () {
-          if (!video.paused && !video.ended) setChromeVisible(false);
+          if (!video.paused && !video.ended) controlsEl.classList.remove('visible');
         }, 3000);
       }
     }
@@ -2687,6 +2669,7 @@
       video.muted = video.volume === 0;
     });
 
+    document.getElementById('btn-ff').addEventListener('click', function () { seekBy(30); showControls(); });
     document.getElementById('speed-select').addEventListener('change', function (event) {
       video.playbackRate = Number(event.target.value) || 1;
     });
@@ -2721,40 +2704,6 @@
       if (!document.fullscreenElement) unlockOrientation();
     });
     document.getElementById('btn-fullscreen').addEventListener('click', toggleFullscreen);
-    document.getElementById('seek-back').addEventListener('click', function () { seekBy(-10); });
-    document.getElementById('seek-forward').addEventListener('click', function () { seekBy(10); });
-    document.getElementById('btn-ff').addEventListener('click', function () { seekBy(30); showControls(); });
-    var aspectFill = false;
-    document.getElementById('btn-aspect').addEventListener('click', function () {
-      aspectFill = !aspectFill;
-      video.style.objectFit = aspectFill ? 'cover' : 'contain';
-      toast(aspectFill ? 'Layar penuh (terpotong sedikit)' : 'Rasio asli');
-      showControls();
-    });
-    document.getElementById('btn-lock').addEventListener('click', function () {
-      controlsLocked = true;
-      setChromeVisible(false);
-      var unlock = document.getElementById('btn-unlock');
-      if (unlock) unlock.hidden = false;
-      toast('Kontrol dikunci. Ketuk gembok untuk membuka.');
-    });
-    document.getElementById('btn-unlock').addEventListener('click', function () {
-      controlsLocked = false;
-      this.hidden = true;
-      showControls();
-    });
-    document.getElementById('btn-pip').addEventListener('click', function () {
-      if (document.pictureInPictureElement) {
-        document.exitPictureInPicture().catch(function () { /* abaikan */ });
-      } else if (video.requestPictureInPicture) {
-        video.requestPictureInPicture().catch(function () {
-          toast('Picture in picture tidak didukung di browser ini.');
-        });
-      } else {
-        toast('Picture in picture tidak didukung di browser ini.');
-      }
-      showControls();
-    });
 
     var subtitleBtn = document.getElementById('btn-subtitle');
     var subtitlePanel = document.getElementById('subtitle-panel');
@@ -2766,13 +2715,8 @@
     subtitleBtn.addEventListener('click', function () {
       subtitlePanel.hidden = !subtitlePanel.hidden;
       subtitleBtn.setAttribute('aria-expanded', String(!subtitlePanel.hidden));
-      if (!subtitlePanel.hidden) {
-        syncPlayerSubtitleSizeUI();
-        clearTimeout(hideTimer);
-        setChromeVisible(false);
-      } else {
-        showControls();
-      }
+      if (!subtitlePanel.hidden) syncPlayerSubtitleSizeUI();
+      showControls();
     });
     document.getElementById('subtitle-close').addEventListener('click', closeSubtitlePanel);
     document.getElementById('subtitle-done').addEventListener('click', closeSubtitlePanel);
@@ -3049,14 +2993,13 @@
   }
 
   async function loadSubtitleOptions(seq, video, onBlobUrl) {
-    var langListEl = document.getElementById('subtitle-lang-list');
-    var entryListEl = document.getElementById('subtitle-entry-list');
+    var select = document.getElementById('subtitle-select');
     var status = document.getElementById('subtitle-status');
     var sizeInput = document.getElementById('subtitle-size');
     var sizeValue = document.getElementById('subtitle-size-value');
     var positionInput = document.getElementById('subtitle-position');
     var positionValue = document.getElementById('subtitle-position-value');
-    if (!langListEl || !entryListEl) return;
+    if (!select) return;
 
     var rawSubText = '';
     var rawSubLang = '';
@@ -3123,7 +3066,7 @@
     var providers = addons.filter(function (a) { return supports(a, 'subtitles', type, videoId); });
 
     if (!providers.length || !videoId) {
-      langListEl.innerHTML = '<p class="inline-note">Tidak ada add-on subtitle.</p>';
+      select.innerHTML = '<option value="">Tidak ada add-on subtitle</option>';
       status.textContent = 'Pasang add-on subtitle di halaman Add-on untuk menampilkan subtitle.';
       return;
     }
@@ -3136,7 +3079,6 @@
           if (s && s.url) {
             all.push({
               url: s.url,
-              id: s.id || '',
               lang: String(s.lang || '').toLowerCase(),
               addonName: addon.manifest.name
             });
@@ -3163,30 +3105,34 @@
     });
 
     if (!all.length) {
-      langListEl.innerHTML = '<p class="inline-note">Tidak ada subtitle.</p>';
+      select.innerHTML = '<option value="">Tidak ada subtitle</option>';
       status.textContent = cfg.subtitleOnlyPreferred
         ? 'Tidak ada subtitle dalam bahasa pilihanmu untuk judul ini.'
         : 'Add-on subtitle tidak menemukan subtitle untuk judul ini.';
       return;
     }
 
-    // Kelompokkan per bahasa seperti layar subtitle Nuvio:
-    // kiri daftar bahasa + jumlah, kanan daftar subtitle bahasa terpilih.
-    var groups = [];
-    var groupByLang = {};
-    all.forEach(function (sub, i) {
-      sub.index = i;
-      if (!groupByLang[sub.lang]) {
-        groupByLang[sub.lang] = { lang: sub.lang, items: [] };
-        groups.push(groupByLang[sub.lang]);
+    var langCounts = {};
+    all.forEach(function (s) { langCounts[s.lang] = (langCounts[s.lang] || 0) + 1; });
+
+    select.innerHTML = '<option value="">Mati</option>' + all.map(function (s, i) {
+      var label = langLabel(s.lang) + (langCounts[s.lang] > 1 ? ' · ' + s.addonName : '');
+      return '<option value="' + i + '">' + esc(label) + '</option>';
+    }).join('');
+    select.disabled = false;
+    status.textContent = all.length + ' subtitle tersedia.';
+
+    select.addEventListener('change', async function () {
+      var value = select.value;
+      if (value === '') {
+        Array.prototype.slice.call(video.querySelectorAll('track')).forEach(function (t) { t.remove(); });
+        rawSubText = '';
+        rawSubLang = '';
+        status.textContent = 'Subtitle dimatikan.';
+        status.classList.remove('error');
+        return;
       }
-      groupByLang[sub.lang].items.push(sub);
-    });
-
-    var activeIndex = -1;
-    var activeLang = groups[0].lang;
-
-    async function activateSubtitle(sub) {
+      var sub = all[Number(value)];
       status.textContent = 'Memuat subtitle ' + langLabel(sub.lang) + '…';
       status.classList.remove('error');
       try {
@@ -3196,79 +3142,20 @@
         rawSubText = text;
         rawSubLang = sub.lang;
         attachSubtitle(text, sub.lang);
-        activeIndex = sub.index;
         status.textContent = 'Subtitle aktif: ' + langLabel(sub.lang) + '.';
-        renderEntries();
       } catch (e) {
         if (seq !== renderSeq) return;
         status.textContent = 'Subtitle gagal dimuat. Coba pilihan subtitle lain.';
         status.classList.add('error');
+        select.value = '';
       }
-    }
-
-    function renderLanguages() {
-      langListEl.innerHTML =
-        '<button type="button" class="subtitle-lang' + (activeIndex === -1 ? ' active' : '') +
-        '" data-sub-off="1"><span>Mati</span></button>' +
-        groups.map(function (group) {
-          return '<button type="button" class="subtitle-lang' +
-            (group.lang === activeLang ? ' active' : '') +
-            '" data-sub-lang="' + esc(group.lang) + '">' +
-            '<span>' + esc(langLabel(group.lang)) + '</span>' +
-            '<span class="subtitle-count">' + group.items.length + '</span></button>';
-        }).join('');
-      langListEl.querySelectorAll('[data-sub-lang]').forEach(function (btn) {
-        btn.addEventListener('click', function () {
-          activeLang = btn.getAttribute('data-sub-lang');
-          renderLanguages();
-          renderEntries();
-        });
-      });
-      var offBtn = langListEl.querySelector('[data-sub-off]');
-      if (offBtn) {
-        offBtn.addEventListener('click', function () {
-          Array.prototype.slice.call(video.querySelectorAll('track')).forEach(function (t) { t.remove(); });
-          rawSubText = '';
-          rawSubLang = '';
-          activeIndex = -1;
-          status.textContent = 'Subtitle dimatikan.';
-          status.classList.remove('error');
-          renderLanguages();
-          renderEntries();
-        });
-      }
-    }
-
-    function renderEntries() {
-      var group = groupByLang[activeLang];
-      if (!group) { entryListEl.innerHTML = ''; return; }
-      entryListEl.innerHTML = group.items.map(function (sub) {
-        return '<button type="button" class="subtitle-entry' +
-          (sub.index === activeIndex ? ' active' : '') +
-          '" data-sub-index="' + sub.index + '">' +
-          '<span class="subtitle-addon-pill">' + esc(sub.addonName) + '</span>' +
-          '<span class="subtitle-entry-lang">' + esc(langLabel(sub.lang)) + '</span>' +
-          (sub.id ? '<span class="subtitle-entry-id">' + esc(sub.id) + '</span>' : '') +
-          '</button>';
-      }).join('');
-      entryListEl.querySelectorAll('[data-sub-index]').forEach(function (btn) {
-        btn.addEventListener('click', function () {
-          activateSubtitle(all[Number(btn.getAttribute('data-sub-index'))]);
-        });
-      });
-    }
-
-    renderLanguages();
-    renderEntries();
-    status.textContent = all.length + ' subtitle tersedia.';
+    });
 
     // Otomatis aktifkan bahasa utama (lalu bahasa kedua) sesuai pengaturan.
     var chosen = chooseSubtitleIndex(all, cfg);
     if (chosen >= 0) {
-      activeLang = all[chosen].lang;
-      renderLanguages();
-      renderEntries();
-      activateSubtitle(all[chosen]);
+      select.value = String(chosen);
+      select.dispatchEvent(new Event('change'));
     } else {
       status.textContent = all.length + ' subtitle tersedia, belum ada bahasa ' +
         langLabel(cfg.subtitlePrimary) + '.';
