@@ -1,5 +1,5 @@
 // api/addons.js — sinkron daftar URL manifest add-on per akun via Vercel KV/Upstash Redis REST.
-// Value Redis: JSON array berisi string URL manifest saja, key joyplay:addons:<username>.
+// Value Redis: JSON array berisi {url, disabled} (format lama string URL tetap diterima), key joyplay:addons:<username>.
 const {
   getAuthConfig,
   getSessionUsername,
@@ -67,8 +67,9 @@ function validateAddons(value) {
   const seen = new Set();
   const addons = [];
   for (const item of value) {
-    if (typeof item !== 'string') return null;
-    const urlText = item.trim();
+    const rawUrl = typeof item === 'string' ? item : item && item.url;
+    if (typeof rawUrl !== 'string') return null;
+    const urlText = rawUrl.trim();
     if (!urlText || urlText.length > MAX_URL_LENGTH) return null;
     let url;
     try {
@@ -79,7 +80,7 @@ function validateAddons(value) {
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
     if (!seen.has(urlText)) {
       seen.add(urlText);
-      addons.push(urlText);
+      addons.push({ url: urlText, disabled: !!(item && item.disabled) });
     }
   }
   return addons;

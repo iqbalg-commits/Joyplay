@@ -105,7 +105,7 @@
   }
 
   function supports(addon, resource, type, id) {
-    if (!addon.manifest) return false;
+    if (!addon.manifest || addon.disabled) return false;
     return resourcesOf(addon.manifest).some(function (r) {
       if (r.name !== resource) return false;
       if (type && r.types && r.types.length && r.types.indexOf(type) === -1) return false;
@@ -246,7 +246,9 @@
   }
 
   function addonUrls() {
-    return addons.map(function (addon) { return addon.manifestUrl; });
+    return addons.map(function (addon) {
+      return { url: addon.manifestUrl, disabled: !!addon.disabled };
+    });
   }
 
   function pushAddonsToServer() {
@@ -305,17 +307,21 @@
       if (!data || !Array.isArray(data.addons)) throw new Error('Respons sinkron tidak valid.');
 
       var seen = {};
-      var serverUrls = data.addons.filter(function (url) {
-        if (typeof url !== 'string' || !url || seen[url]) return false;
+      var serverEntries = [];
+      data.addons.forEach(function (entry) {
+        var url = typeof entry === 'string' ? entry : entry && entry.url;
+        if (typeof url !== 'string' || !url || seen[url]) return;
         seen[url] = true;
-        return true;
+        serverEntries.push({ url: url, disabled: !!(entry && entry.disabled) });
       });
 
-      if (serverUrls.length || data.exists) {
+      if (serverEntries.length || data.exists) {
         var localByUrl = {};
         localList.forEach(function (addon) { localByUrl[addon.manifestUrl] = addon; });
-        addons = serverUrls.map(function (url) {
-          return localByUrl[url] || { manifestUrl: url, manifest: null };
+        addons = serverEntries.map(function (entry) {
+          var addon = localByUrl[entry.url] || { manifestUrl: entry.url, manifest: null };
+          addon.disabled = entry.disabled;
+          return addon;
         });
         // Daftar server adalah sumber kebenaran; jangan hidupkan lagi bawaan
         // yang mungkin sudah dihapus akun ini di perangkat lain.
@@ -343,7 +349,11 @@
 
   function updateSidebarCount() {
     var el = document.getElementById('addon-count');
-    if (el) el.textContent = addons.length + ' add-on terpasang';
+    if (el) {
+      var active = addons.filter(function (a) { return !a.disabled; }).length;
+      el.textContent = active + ' add-on aktif' +
+        (active !== addons.length ? ' dari ' + addons.length : '');
+    }
   }
 
   /* ---------------- Data pengguna: pustaka, progres, pengaturan ---------------- */
@@ -891,7 +901,7 @@
 
   var manifestsPromise = null;
   function ensureManifests() {
-    var missing = addons.filter(function (a) { return !a.manifest; });
+    var missing = addons.filter(function (a) { return !a.manifest && !a.disabled; });
     if (!missing.length) return Promise.resolve();
     if (manifestsPromise) return manifestsPromise;
     manifestsPromise = Promise.all(missing.map(function (addon) {
@@ -910,7 +920,7 @@
   function catalogList() {
     var out = [];
     addons.forEach(function (addon) {
-      if (!addon.manifest || !Array.isArray(addon.manifest.catalogs)) return;
+      if (addon.disabled || !addon.manifest || !Array.isArray(addon.manifest.catalogs)) return;
       addon.manifest.catalogs.forEach(function (cat) {
         out.push({ addon: addon, catalog: cat });
       });
@@ -1765,6 +1775,8 @@
       title: (meta.name || 'Tanpa judul') + (epText ? ' — ' + epText : ''),
       meta: Object.assign({}, metaSnapshot(meta, type), { videos: meta.videos || [] }),
       episode: episode || null,
+      lastStream: null,
+      restoreLastStream: false,
       backHash: '#/detail/' + encodeURIComponent(type) + '/' +
         encodeURIComponent(meta.id)
     };
@@ -2122,6 +2134,15 @@
           sortStreamsByAudio(streams).map(function (s) { return streamItemHTML(s, type, videoId, context, addon.manifestUrl); }).join('') +
           '</div>';
         bindStreamButtons(groupEl);
+        if (serverPickerState && serverPickerState.restoreLastStream) {
+          var lastEl = container.querySelector('.stream-item.last-selected');
+          if (lastEl) {
+            serverPickerState.restoreLastStream = false;
+            setTimeout(function () {
+              lastEl.scrollIntoView({ block: 'center', behavior: 'smooth' });
+            }, 50);
+          }
+        }
         finishProvider();
       }).catch(function () {
         if (mySeq !== streamsSeq || viewSeq !== renderSeq) return;
@@ -2154,8 +2175,14 @@
         addonUrl: addonUrl || '',
         backHash: location.hash
       };
-      return '<button type="button" class="stream-item" data-stream-key="' + key + '">' +
-        playIcon + body + '</span></button>';
+      var isLast = !!(serverPickerState && serverPickerState.lastStream &&
+        serverPickerState.lastStream.addonUrl === (addonUrl || '') &&
+        serverPickerState.lastStream.url === stream.url);
+      return '<button type="button" class="stream-item' + (isLast ? ' last-selected' : '') +
+        '" data-stream-key="' + key + '">' +
+        playIcon + body +
+        (isLast ? '<span class="stream-last-badge">Terakhir dipilih</span>' : '') +
+        '</span></button>';
     }
     if (stream.externalUrl) {
       return '<a class="stream-item" href="' + esc(stream.externalUrl) + '" target="_blank" rel="noopener noreferrer">' +
@@ -2175,6 +2202,16 @@
       btn.addEventListener('click', function () {
         var entry = streamRegistry[btn.getAttribute('data-stream-key')];
         if (!entry) return;
+        entry.fromServerPicker = true;
+        entry.backHash = '#/pilih-server';
+        if (serverPickerState) {
+          serverPickerState.lastStream = {
+            addonUrl: entry.addonUrl || '',
+            url: entry.stream.url,
+            name: entry.stream.name || ''
+          };
+          serverPickerState.restoreLastStream = true;
+        }
         playerState = entry;
         location.hash = '#/player';
       });
@@ -2451,7 +2488,12 @@
 
     function goBack() {
       saveCurrentProgress(true);
-      location.hash = backHash;
+      if (playerState && playerState.fromServerPicker && serverPickerState) {
+        serverPickerState.restoreLastStream = true;
+        location.hash = '#/pilih-server';
+      } else {
+        location.hash = backHash;
+      }
     }
     document.getElementById('player-back').addEventListener('click', goBack);
     document.getElementById('video-error-back').addEventListener('click', goBack);
@@ -2536,13 +2578,35 @@
       video.playbackRate = Number(event.target.value) || 1;
     });
 
+    function lockLandscape() {
+      try {
+        if (screen.orientation && screen.orientation.lock) {
+          var result = screen.orientation.lock('landscape');
+          if (result && result.catch) result.catch(function () { /* tidak didukung */ });
+        }
+      } catch (e) { /* abaikan */ }
+    }
+    function unlockOrientation() {
+      try {
+        if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock();
+      } catch (e) { /* abaikan */ }
+    }
     function toggleFullscreen() {
       if (document.fullscreenElement) {
+        unlockOrientation();
         document.exitFullscreen().catch(function () { /* abaikan */ });
       } else if (wrap.requestFullscreen) {
-        wrap.requestFullscreen().catch(function () { /* abaikan */ });
+        var request = wrap.requestFullscreen();
+        if (request && request.then) {
+          request.then(lockLandscape).catch(function () { /* abaikan */ });
+        } else {
+          lockLandscape();
+        }
       }
     }
+    document.addEventListener('fullscreenchange', function () {
+      if (!document.fullscreenElement) unlockOrientation();
+    });
     document.getElementById('btn-fullscreen').addEventListener('click', toggleFullscreen);
 
     var subtitleBtn = document.getElementById('btn-subtitle');
@@ -3037,7 +3101,7 @@
     var url = normalizeManifestUrl(rawUrl);
     if (!url) return { ok: false, message: 'URL tidak valid. Tempel URL manifest yang benar, misalnya https://contoh-addon.com/manifest.json' };
     if (addons.some(function (a) { return a.manifestUrl === url; })) {
-      return { ok: false, message: 'Add-on dengan URL ini sudah terpasang.' };
+      return { ok: false, message: 'Add-on dengan URL ini sudah ada di daftar. Kalau sedang nonaktif, aktifkan lagi lewat sakelarnya, tidak perlu pasang ulang.' };
     }
     try {
       var manifest = await fetchJSON(url);
@@ -3065,6 +3129,15 @@
     addon_catalog: 'Katalog Add-on'
   };
 
+  function addonToggleHTML(addon, index) {
+    var on = !addon.disabled;
+    return '<label class="addon-toggle" title="' + (on ? 'Nonaktifkan' : 'Aktifkan') + ' add-on">' +
+      '<input type="checkbox" class="switch-input" data-toggle-addon="' + index + '"' +
+      (on ? ' checked' : '') + ' aria-label="' + (on ? 'Nonaktifkan' : 'Aktifkan') + ' add-on">' +
+      '<span class="switch" aria-hidden="true"></span>' +
+      '<span class="addon-toggle-label">' + (on ? 'Aktif' : 'Nonaktif') + '</span></label>';
+  }
+
   function addonItemHTML(addon, index) {
     var m = addon.manifest;
     var logo = m && m.logo
@@ -3072,14 +3145,16 @@
       : '<div class="addon-logo addon-logo-fallback">' + esc(((m && m.name) || '?').charAt(0).toUpperCase()) + '</div>';
 
     if (!m) {
-      return '<article class="addon-item">' + logo +
+      return '<article class="addon-item' + (addon.disabled ? ' addon-disabled' : '') + '">' + logo +
         '<div class="addon-body">' +
-        '<div class="addon-name-row"><h3 class="addon-name">Manifest belum termuat</h3></div>' +
+        '<div class="addon-name-row"><h3 class="addon-name">Manifest belum termuat</h3>' +
+        (addon.disabled ? '<span class="addon-off-badge">Nonaktif</span>' : '') + '</div>' +
         '<p class="addon-desc">Add-on ini tersimpan, tapi manifest-nya belum berhasil dimuat. ' +
         'Periksa koneksi atau URL-nya, lalu muat ulang.</p>' +
         '<p class="addon-url">' + esc(addon.manifestUrl) + '</p>' +
         '</div>' +
-        '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
+        addonToggleHTML(addon, index) +
         '<button type="button" class="btn" data-retry-addon="' + index + '">Muat ulang</button>' +
         '<button type="button" class="btn btn-danger" data-remove-addon="' + index + '">Hapus</button>' +
         '</div></article>';
@@ -3091,15 +3166,17 @@
       return '<span class="' + cls + '">' + esc(label) + '</span>';
     }).join('');
 
-    return '<article class="addon-item">' + logo +
+    return '<article class="addon-item' + (addon.disabled ? ' addon-disabled' : '') + '">' + logo +
       '<div class="addon-body">' +
       '<div class="addon-name-row"><h3 class="addon-name">' + esc(m.name) + '</h3>' +
-      (m.version ? '<span class="addon-version">v' + esc(m.version) + '</span>' : '') + '</div>' +
+      (m.version ? '<span class="addon-version">v' + esc(m.version) + '</span>' : '') +
+      (addon.disabled ? '<span class="addon-off-badge">Nonaktif</span>' : '') + '</div>' +
       (m.description ? '<p class="addon-desc">' + esc(m.description) + '</p>' : '') +
       '<div class="chip-row">' + chips + '</div>' +
       '<p class="addon-url">' + esc(addon.manifestUrl) + '</p>' +
       '</div>' +
       '<div class="addon-actions">' +
+      addonToggleHTML(addon, index) +
       (m.behaviorHints && m.behaviorHints.configurable
         ? '<a class="btn" href="' + esc(baseOf(addon.manifestUrl)) +
           '/configure" target="_blank" rel="noopener noreferrer">Konfigurasi</a>'
@@ -3144,6 +3221,21 @@
     listEl.innerHTML = visible.map(function (entry) {
       return addonItemHTML(entry.addon, entry.index);
     }).join('');
+    listEl.querySelectorAll('[data-toggle-addon]').forEach(function (input) {
+      input.addEventListener('change', async function () {
+        var index = Number(input.getAttribute('data-toggle-addon'));
+        var addon = addons[index];
+        if (!addon) return;
+        addon.disabled = !input.checked;
+        saveAddons();
+        queueAddonSync();
+        updateSidebarCount();
+        if (!addon.disabled && !addon.manifest) await ensureManifests();
+        renderAddonList();
+        toast('Add-on ' + ((addon.manifest && addon.manifest.name) || '') +
+          (addon.disabled ? ' dinonaktifkan. Tetap tersimpan di daftar.' : ' diaktifkan lagi.'));
+      });
+    });
     listEl.querySelectorAll('[data-remove-addon]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var index = Number(btn.getAttribute('data-remove-addon'));

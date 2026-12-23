@@ -628,6 +628,16 @@ select.text-input { width: auto; }
   padding: 3px 10px;
 }
 .chip-accent { color: var(--accent); border-color: var(--accent); }
+.addon-disabled { opacity: 0.62; }
+.addon-off-badge {
+  font-size: 11px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--faint); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px;
+}
+.addon-toggle {
+  display: inline-flex; align-items: center; gap: 9px; cursor: pointer;
+  position: relative; padding: 6px 2px;
+}
+.addon-toggle-label { font-size: 13px; font-weight: 700; color: var(--muted); }
 
 /* ---------- Detail ---------- */
 
@@ -839,6 +849,17 @@ button.stream-item:hover { border-color: var(--accent); background: var(--panel-
   word-break: break-word;
 }
 .stream-note { display: block; color: var(--faint); font-size: 13px; margin: 4px 0 0; }
+.stream-item.last-selected {
+  border-color: var(--accent);
+  background: rgba(245, 130, 31, 0.12);
+  box-shadow: 0 0 0 1px var(--accent) inset;
+}
+.stream-last-badge {
+  display: inline-block; margin-top: 8px;
+  font-size: 11px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--accent-ink); background: var(--accent);
+  border-radius: 999px; padding: 3px 10px;
+}
 
 /* ---------- Player (full-screen) ---------- */
 
