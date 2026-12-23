@@ -1121,7 +1121,7 @@
   }
 
   async function resumeProgress(progress) {
-    toast('Memuat stream untuk melanjutkan…');
+    toast('Pilih server untuk melanjutkan…');
     var meta = await fetchMeta(progress.type, progress.id);
     var snapshot = meta ? metaSnapshot(meta, progress.type) : {
       id: progress.id, type: progress.type, name: progress.name,
@@ -1136,21 +1136,11 @@
         title: progress.episodeTitle || ''
       };
     }
-    var ok = await startPlayback({
-      type: progress.type,
-      videoId: progress.videoId,
-      title: progress.name + (episode ? ' — ' + episodeLabel(episode.season, episode.episode) : ''),
-      meta: meta ? Object.assign({}, snapshot, { videos: meta.videos || [] }) : snapshot,
-      episode: episode,
-      resumeAt: progress.position,
-      preferAddonUrl: progress.addonUrl || '',
-      backHash: '#/library'
-    });
-    if (!ok) {
-      toast('Stream tidak ditemukan. Membuka halaman detailnya.');
-      location.hash = '#/detail/' + encodeURIComponent(progress.type) + '/' +
-        encodeURIComponent(progress.id);
-    }
+    openServerPicker(
+      meta ? Object.assign({}, snapshot, { videos: meta.videos || [] }) : snapshot,
+      progress.type, progress.videoId, episode,
+      { resumeAt: progress.position, backHash: '#/library' }
+    );
   }
 
   function continueCardHTML(progress) {
@@ -1803,7 +1793,8 @@
 
   // Stream tidak lagi tampil di detail: klik Putar/episode membuka
   // layar Pilih Server tersendiri, baru dari sana masuk player.
-  function openServerPicker(meta, type, videoId, episode) {
+  function openServerPicker(meta, type, videoId, episode, opts) {
+    opts = opts || {};
     var epText = episode
       ? episodeLabel(episode.season, episode.episode) +
         (episode.title ? ' · ' + episode.title : '')
@@ -1820,8 +1811,9 @@
       restoreLastStream: false,
       scrollY: 0,
       streamCache: null,
-      backHash: '#/detail/' + encodeURIComponent(type) + '/' +
-        encodeURIComponent(meta.id)
+      resumeAt: opts.resumeAt || 0,
+      backHash: opts.backHash || ('#/detail/' + encodeURIComponent(type) + '/' +
+        encodeURIComponent(meta.id))
     };
     if (location.hash === '#/pilih-server') route();
     else location.hash = '#/pilih-server';
@@ -1839,7 +1831,7 @@
       '<section class="server-picker">' +
       '<button type="button" class="btn server-back" id="server-back">' +
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg>' +
-      'Kembali ke Detail</button>' +
+      (state.backHash === '#/library' ? 'Kembali ke Pustaka' : 'Kembali ke Detail') + '</button>' +
       '<p class="eyebrow">Pilih Server</p>' +
       '<h1 class="page-title server-title">' + esc(state.heading) + '</h1>' +
       (state.subheading
@@ -2301,6 +2293,9 @@
         if (!entry) return;
         entry.fromServerPicker = true;
         entry.backHash = '#/pilih-server';
+        if (serverPickerState && serverPickerState.resumeAt) {
+          entry.resumeAt = serverPickerState.resumeAt;
+        }
         if (serverPickerState) {
           serverPickerState.lastStream = {
             addonUrl: entry.addonUrl || '',
