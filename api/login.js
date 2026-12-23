@@ -1,0 +1,57 @@
+// api/login.js — POST {username, password}; sukses memasang cookie sesi HttpOnly.
+const {
+  getAuthConfig,
+  normalizeUsername,
+  verifyPassword,
+  createSessionToken,
+  sessionCookie,
+  readJsonBody,
+  sendJson,
+} = require('./_auth');
+
+module.exports = async (req, res) => {
+  if (req.method !== 'POST') {
+    sendJson(res, 405, { ok: false, error: 'Metode tidak didukung.' });
+    return;
+  }
+
+  const config = getAuthConfig();
+  if (!config.configured) {
+    sendJson(res, 503, {
+      ok: false,
+      error: 'Perlindungan Joyplay belum diaktifkan. Atur JOYPLAY_USERS di Vercel lalu redeploy.',
+    });
+    return;
+  }
+  if (!config.valid) {
+    sendJson(res, 503, {
+      ok: false,
+      error: 'Konfigurasi akses Joyplay belum valid. Periksa JOYPLAY_USERS di Vercel lalu redeploy.',
+    });
+    return;
+  }
+
+  let body;
+  try {
+    body = await readJsonBody(req);
+  } catch (e) {
+    sendJson(res, 400, { ok: false, error: 'Data login tidak valid.' });
+    return;
+  }
+
+  const username = normalizeUsername(body && body.username);
+  const password = body && typeof body.password === 'string' ? body.password : '';
+  const stored = Object.prototype.hasOwnProperty.call(config.users, username)
+    ? config.users[username]
+    : 'joyplay-unknown-user-dummy-password';
+
+  if (!username || !verifyPassword(password, stored) ||
+      !Object.prototype.hasOwnProperty.call(config.users, username)) {
+    sendJson(res, 401, { ok: false, error: 'Username atau password salah.' });
+    return;
+  }
+
+  const token = createSessionToken(username, config.raw);
+  res.setHeader('Set-Cookie', sessionCookie(token));
+  sendJson(res, 200, { ok: true, username });
+};

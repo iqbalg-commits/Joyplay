@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Masuk — Joyplay</title>
+  <meta name="description" content="Masuk ke Joyplay dengan profil yang diberikan pemilik situs.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="login-page">
+  <main class="login-shell">
+    <section class="login-card" aria-labelledby="login-title">
+      <a class="login-brand" href="/" aria-label="Joyplay">Joyplay<span class="brand-dot">.</span></a>
+      <p class="login-eyebrow">Profil pribadi</p>
+      <h1 id="login-title">Masuk untuk menonton</h1>
+      <p class="login-intro">Joyplay hanya untuk pemilik dan teman yang diberi akses. Masuk dengan username dan password profilmu.</p>
+
+      <div id="open-notice" class="login-notice" hidden>
+        <strong>Perlindungan belum diaktifkan.</strong>
+        <span>JOYPLAY_USERS belum diset di Vercel, jadi situs masih terbuka untuk siapa saja yang punya link-nya.</span>
+        <a class="btn btn-primary login-continue" href="/">Lanjut ke beranda</a>
+      </div>
+
+      <form id="login-form" class="login-form" novalidate>
+        <label class="login-field">
+          <span>Username</span>
+          <input id="login-username" class="text-input" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+        </label>
+        <label class="login-field">
+          <span>Password</span>
+          <input id="login-password" class="text-input" name="password" type="password" autocomplete="current-password" required>
+        </label>
+        <p id="login-error" class="login-error" role="alert" aria-live="polite"></p>
+        <button id="login-submit" class="btn btn-primary login-submit" type="submit">Masuk</button>
+      </form>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      'use strict';
+
+      var form = document.getElementById('login-form');
+      var usernameInput = document.getElementById('login-username');
+      var passwordInput = document.getElementById('login-password');
+      var submit = document.getElementById('login-submit');
+      var error = document.getElementById('login-error');
+      var openNotice = document.getElementById('open-notice');
+
+      function showError(message) {
+        error.textContent = message || '';
+      }
+
+      fetch('/api/me', { credentials: 'same-origin', cache: 'no-store' })
+        .then(function (res) {
+          if (res.status === 401) return null;
+          if (!res.ok) throw new Error('Status ' + res.status);
+          return res.json();
+        })
+        .then(function (data) {
+          if (!data) return;
+          if (data.open) {
+            form.hidden = true;
+            openNotice.hidden = false;
+          } else if (data.username) {
+            window.location.replace('/');
+          }
+        })
+        .catch(function () {
+          // Tetap tampilkan form; kegagalan /api/me tidak boleh mengunci halaman login.
+        });
+
+      form.addEventListener('submit', function (event) {
+        event.preventDefault();
+        var username = usernameInput.value.trim();
+        var password = passwordInput.value;
+        if (!username || !password) {
+          showError('Isi username dan password dulu, ya.');
+          if (!username) usernameInput.focus();
+          else passwordInput.focus();
+          return;
+        }
+
+        submit.disabled = true;
+        submit.textContent = 'Memeriksa…';
+        showError('');
+
+        fetch('/api/login', {
+          method: 'POST',
+          credentials: 'same-origin',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: username, password: password })
+        }).then(function (res) {
+          return res.json().catch(function () { return {}; }).then(function (data) {
+            if (!res.ok || !data.ok) {
+              throw new Error(data.error || 'Username atau password salah.');
+            }
+            window.location.replace('/');
+          });
+        }).catch(function (err) {
+          showError(err && err.message ? err.message : 'Gagal masuk. Coba lagi sebentar lagi.');
+          passwordInput.select();
+        }).finally(function () {
+          submit.disabled = false;
+          submit.textContent = 'Masuk';
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -31,8 +31,18 @@
         </a>
       </nav>
       <div class="sidebar-foot">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>
-        <span id="addon-count">0 add-on terpasang</span>
+        <div id="profile-card" class="profile-card" hidden>
+          <span id="profile-avatar" class="profile-avatar" aria-hidden="true">?</span>
+          <span class="profile-meta">
+            <strong id="profile-name">Tamu</strong>
+            <span>Profil Joyplay</span>
+          </span>
+          <button id="logout-button" class="profile-logout" type="button" hidden>Keluar</button>
+        </div>
+        <div class="addon-count-row">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>
+          <span id="addon-count">0 add-on terpasang</span>
+        </div>
       </div>
     </aside>
 
@@ -43,9 +53,16 @@
           <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.8-3.8"></path></svg>
           <input id="search-input" type="search" placeholder="Cari film atau series…" autocomplete="off" aria-label="Cari film atau series">
         </form>
+        <div id="mobile-profile" class="mobile-profile" hidden>
+          <span id="mobile-profile-avatar" class="profile-avatar" aria-hidden="true">?</span>
+          <span id="mobile-profile-name" class="mobile-profile-name">Tamu</span>
+          <button id="mobile-logout-button" class="profile-logout" type="button" hidden>Keluar</button>
+        </div>
       </header>
 
-      <main id="app" class="app"></main>
+      <main id="app" class="app">
+        <div class="empty-state"><h2>Memuat profil…</h2><p>Sebentar, Joyplay sedang memeriksa aksesmu.</p></div>
+      </main>
     </div>
   </div>
 

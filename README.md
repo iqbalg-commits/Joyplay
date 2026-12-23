@@ -5,9 +5,77 @@ sendiri: katalog, stream, dan subtitle semuanya datang dari add-on Stremio
 yang dipasang user dengan menempel URL manifest di halaman Add-on.
 Daftar add-on tersimpan hanya di localStorage browser.
 
-Bawaan terpasang hanya Cinemeta (katalog film/series, bisa dihapus).
-Add-on stream dan subtitle dipasang sendiri oleh user, tidak ada yang
-ditanam di kode.
+Bawaan terpasang hanya Cinemeta (katalog film/series) dan OpenSubtitles v3
+(subtitle), keduanya bisa dihapus. Add-on stream dan subtitle lain dipasang
+sendiri oleh user, tidak ada yang ditanam di kode.
+
+## Akses & profil
+
+Joyplay bisa dilindungi profil supaya hanya pemilik dan teman yang diberi
+username/password yang bisa membuka situs. Tanpa database user dan tanpa
+layanan login pihak ketiga: daftar user dibaca dari environment variable
+Vercel `JOYPLAY_USERS`, sesi disimpan sebagai cookie HttpOnly.
+
+### Mengaktifkan login
+
+1. Di Vercel, buka proyek Joyplay → **Settings** → **Environment Variables**.
+2. Tambahkan `JOYPLAY_USERS` dengan JSON object username → password, misalnya:
+
+   ```json
+   {"iqbal":"password-pemilik","budi":"password-budi","sari":"password-sari"}
+   ```
+
+   Ganti contoh di atas dengan password asli yang kuat dan berbeda untuk
+   tiap orang. Username tidak peka huruf besar/kecil. Nilai password juga
+   boleh berupa hash SHA-256 hex dengan awalan `sha256:`, misalnya
+   `"budi":"sha256:<hash-hex-64-karakter>"`.
+3. **Redeploy** proyek setelah menambah atau mengubah environment variable.
+   Perubahan env tidak berlaku untuk deployment lama.
+4. Beri tiap teman username/password miliknya sendiri. Untuk menambah teman,
+   tambahkan pasangan username/password ke JSON lalu redeploy. Untuk mencabut
+   akses, hapus pasangan itu atau ganti password-nya lalu redeploy.
+
+Sebelum `JOYPLAY_USERS` diset (atau bila nilainya kosong), situs berada dalam
+**mode terbuka**: semua orang yang punya link bisa masuk sebagai Tamu dan
+fitur berjalan seperti sebelumnya. Ini disengaja supaya pemilik tidak
+terkunci sebelum env var siap. Setelah env var diset dan redeploy selesai,
+halaman dan API dilindungi middleware; pengunjung tanpa sesi valid diarahkan
+ke `/login.html`.
+
+Cookie sesi bernama `joyplay_session`, berlaku 30 hari, dengan format
+`username.expiry.signature`. Signature adalah HMAC-SHA256 memakai kunci
+turunan SHA-256 dari prefix versi dan isi persis `JOYPLAY_USERS`. Karena itu,
+mengubah isi `JOYPLAY_USERS` (termasuk mengganti password atau menghapus user)
+otomatis membatalkan semua sesi lama setelah redeploy.
+
+### Sinkron daftar add-on antar perangkat
+
+Daftar add-on tiap akun bisa disinkronkan lewat Vercel KV (Upstash Redis),
+sehingga login di browser/perangkat mana pun memunculkan add-on akun itu.
+Yang disinkronkan hanya array URL manifest; snapshot manifest tetap cache
+lokal di browser.
+
+Cara mengaktifkan:
+
+1. Di Vercel, buka proyek Joyplay → tab **Storage** → **Create Database**.
+2. Pilih **KV** (Upstash Redis), buat database-nya, lalu **Connect** ke
+   proyek Joyplay. Integrasi ini menambahkan env `KV_REST_API_URL` dan
+   `KV_REST_API_TOKEN` (nama Upstash `UPSTASH_REDIS_REST_URL` dan
+   `UPSTASH_REDIS_REST_TOKEN` juga didukung).
+3. **Redeploy** proyek.
+
+Sebelum KV dibuat, situs tetap jalan penuh: daftar add-on tersimpan di
+localStorage per profil pada browser itu saja, dan halaman Add-on menampilkan
+status “Hanya tersimpan di perangkat ini”. Setelah KV aktif, statusnya menjadi
+“Tersinkron ke akun”; tambah/hapus add-on disimpan lokal lalu dikirim ke
+server (last-write-wins).
+
+Catatan jujur: URL add-on yang dipasang, termasuk URL konfigurasi yang
+mengandung API key pribadi, akan tersimpan apa adanya di KV milik pemilik
+proyek. URL itu hanya dikembalikan API ke akun pemilik daftar tersebut setelah
+login, tetapi siapa pun yang punya akses ke proyek Vercel/KV pemilik bisa
+membacanya dari dashboard. Perlakukan akses dashboard Vercel seperti akses ke
+password add-on tersebut.
 
 ## Tampilan
 
@@ -18,8 +86,13 @@ sendiri. Palet hijau gelap dengan aksen oranye.
 ## Struktur
 
 - `index.html` — kerangka SPA (hash routing): sidebar + top bar pencarian
+- `login.html` — halaman masuk profil
 - `style.css` — tema hijau gelap, aksen oranye
-- `app.js` — router, klien protokol add-on Stremio, player + subtitle
+- `app.js` — router, profil, klien protokol add-on Stremio, sinkron add-on,
+  player + subtitle
+- `middleware.js` — Vercel Edge Middleware, gerbang login
+- `api/login.js`, `api/logout.js`, `api/me.js` — sesi profil
+- `api/addons.js` — sinkron daftar URL add-on per akun via KV/Upstash REST
 - `api/proxy.js` — Vercel serverless function, CORS proxy fallback
   untuk add-on yang tidak mengirim header CORS
 

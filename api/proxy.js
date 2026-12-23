@@ -1,11 +1,22 @@
 // api/proxy.js — CORS proxy untuk add-on yang tidak mengirim header CORS.
 // Dipakai frontend hanya sebagai fallback ketika fetch langsung gagal.
 // Hanya meneruskan GET ke http/https, mengembalikan body + content-type asli.
+// Bila JOYPLAY_USERS diset, cookie sesi valid wajib ada (lapis kedua selain middleware).
+
+const { getAuthConfig, getSessionUsername } = require('./_auth');
 
 module.exports = async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Vary', 'Cookie');
+
+  const auth = getAuthConfig();
+  if (auth.configured && (!auth.valid || !getSessionUsername(req, auth))) {
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(401).json({ error: 'Silakan masuk terlebih dahulu.' });
+    return;
+  }
 
   if (req.method === 'OPTIONS') {
     res.status(204).end();

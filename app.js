@@ -1,12 +1,13 @@
 /* Joyplay — shell media kosong ala Stremio.
    Semua isi datang dari add-on yang dipasang user (protokol add-on Stremio).
-   State hanya di localStorage. Tanpa login, tanpa backend selain CORS proxy. */
+   Profil dilindungi cookie sesi server; daftar add-on per profil hanya di localStorage. */
 (function () {
   'use strict';
 
   var LS_ADDONS = 'kosongan.addons.v1';
   var LS_SEEDED = 'kosongan.seeded.v1';
   var LS_SEEDED_SUBS = 'kosongan.seeded.subs.v1';
+  var LS_PROFILE_MIGRATED = 'kosongan.profileMigration.v1';
   var DEFAULT_ADDON_URL = 'https://v3-cinemeta.strem.io/manifest.json';
   var DEFAULT_SUBS_URL = 'https://opensubtitles-v3.strem.io/manifest.json';
 
@@ -16,6 +17,13 @@
   var cleanupView = null;
   var streamRegistry = {};
   var streamCounter = 0;
+  var currentUsername = null;
+  var profileOpen = true;
+  var appReady = false;
+  var addons = [];
+  var activeAddonKey = LS_ADDONS;
+  var activeSeededKey = LS_SEEDED;
+  var activeSeededSubsKey = LS_SEEDED_SUBS;
 
   /* ---------------- Util ---------------- */
 
@@ -106,40 +114,227 @@
     });
   }
 
-  /* ---------------- Storage ---------------- */
+  /* ---------------- Storage per profil + sinkron akun ---------------- */
 
-  function loadAddons() {
+  var syncStatus = 'local'; // local | syncing | synced
+  var syncTimer = null;
+  var syncPending = false;
+  var syncChain = Promise.resolve();
+
+  function storageGet(key) {
+    try { return localStorage.getItem(key); } catch (e) { return null; }
+  }
+
+  function storageSet(key, value) {
+    try { localStorage.setItem(key, value); } catch (e) { /* abaikan */ }
+  }
+
+  function parseAddonList(raw) {
     var list = [];
-    try {
-      var raw = localStorage.getItem(LS_ADDONS);
-      if (raw) list = JSON.parse(raw) || [];
-    } catch (e) { list = []; }
-    if (!Array.isArray(list)) list = [];
-    try {
-      var changed = false;
-      if (!localStorage.getItem(LS_SEEDED)) {
-        if (!list.some(function (a) { return a.manifestUrl === DEFAULT_ADDON_URL; })) {
-          list.unshift({ manifestUrl: DEFAULT_ADDON_URL, manifest: null });
+    try { list = raw ? JSON.parse(raw) : []; } catch (e) { list = []; }
+    if (!Array.isArray(list)) return [];
+    var seen = {};
+    return list.filter(function (addon) {
+      if (!addon || typeof addon.manifestUrl !== 'string' || !addon.manifestUrl) return false;
+      if (seen[addon.manifestUrl]) return false;
+      seen[addon.manifestUrl] = true;
+      if (!addon.manifest || typeof addon.manifest !== 'object') addon.manifest = null;
+      return true;
+    });
+  }
+
+  function configureProfileStorage(username) {
+    if (!username) {
+      activeAddonKey = LS_ADDONS;
+      activeSeededKey = LS_SEEDED;
+      activeSeededSubsKey = LS_SEEDED_SUBS;
+      return;
+    }
+
+    activeAddonKey = LS_ADDONS + '.' + username;
+    activeSeededKey = LS_SEEDED + '.' + username;
+    activeSeededSubsKey = LS_SEEDED_SUBS + '.' + username;
+
+    // Daftar dan flag era sebelum profil hanya dimigrasikan ke profil pertama
+    // yang login di browser ini. Kunci lama sengaja tidak dihapus.
+    if (!storageGet(LS_PROFILE_MIGRATED)) {
+      if (storageGet(activeAddonKey) === null) {
+        var legacyAddons = storageGet(LS_ADDONS);
+        if (legacyAddons !== null && legacyAddons !== '') {
+          storageSet(activeAddonKey, legacyAddons);
         }
-        localStorage.setItem(LS_SEEDED, '1');
-        changed = true;
       }
-      if (!localStorage.getItem(LS_SEEDED_SUBS)) {
-        if (!list.some(function (a) { return a.manifestUrl === DEFAULT_SUBS_URL; })) {
-          list.push({ manifestUrl: DEFAULT_SUBS_URL, manifest: null });
-        }
-        localStorage.setItem(LS_SEEDED_SUBS, '1');
-        changed = true;
+      if (storageGet(activeSeededKey) === null && storageGet(LS_SEEDED) !== null) {
+        storageSet(activeSeededKey, storageGet(LS_SEEDED));
       }
-      if (changed) localStorage.setItem(LS_ADDONS, JSON.stringify(list));
-    } catch (e) { /* localStorage tidak tersedia, lanjut tanpa simpan */ }
+      if (storageGet(activeSeededSubsKey) === null && storageGet(LS_SEEDED_SUBS) !== null) {
+        storageSet(activeSeededSubsKey, storageGet(LS_SEEDED_SUBS));
+      }
+      storageSet(LS_PROFILE_MIGRATED, username);
+    }
+  }
+
+  function readLocalAddons() {
+    return parseAddonList(storageGet(activeAddonKey));
+  }
+
+  function applyDefaultSeeds(list) {
+    var changed = false;
+    if (!storageGet(activeSeededKey)) {
+      if (!list.some(function (a) { return a.manifestUrl === DEFAULT_ADDON_URL; })) {
+        list.unshift({ manifestUrl: DEFAULT_ADDON_URL, manifest: null });
+      }
+      storageSet(activeSeededKey, '1');
+      changed = true;
+    }
+    if (!storageGet(activeSeededSubsKey)) {
+      if (!list.some(function (a) { return a.manifestUrl === DEFAULT_SUBS_URL; })) {
+        list.push({ manifestUrl: DEFAULT_SUBS_URL, manifest: null });
+      }
+      storageSet(activeSeededSubsKey, '1');
+      changed = true;
+    }
+    return changed;
+  }
+
+  function saveAddons() {
+    storageSet(activeAddonKey, JSON.stringify(addons));
+  }
+
+  function loadLocalAddons() {
+    var list = readLocalAddons();
+    if (applyDefaultSeeds(list)) {
+      addons = list;
+      saveAddons();
+    }
     return list;
   }
 
-  var addons = loadAddons();
+  function syncStatusText() {
+    if (syncStatus === 'synced') return 'Tersinkron ke akun';
+    if (syncStatus === 'syncing') return 'Menyinkronkan ke akun…';
+    return 'Hanya tersimpan di perangkat ini';
+  }
 
-  function saveAddons() {
-    try { localStorage.setItem(LS_ADDONS, JSON.stringify(addons)); } catch (e) { /* abaikan */ }
+  function setSyncStatus(status) {
+    syncStatus = status;
+    var el = document.getElementById('sync-status');
+    if (el) {
+      el.textContent = syncStatusText();
+      el.className = 'sync-status sync-' + status;
+    }
+  }
+
+  function fetchWithTimeout(url, options, ms) {
+    var controller = new AbortController();
+    var timer = setTimeout(function () { controller.abort(); }, ms || 10000);
+    var opts = options || {};
+    opts.signal = controller.signal;
+    opts.credentials = 'same-origin';
+    opts.cache = 'no-store';
+    return fetch(url, opts).then(function (res) {
+      clearTimeout(timer);
+      return res;
+    }, function (err) {
+      clearTimeout(timer);
+      throw err;
+    });
+  }
+
+  function addonUrls() {
+    return addons.map(function (addon) { return addon.manifestUrl; });
+  }
+
+  function pushAddonsToServer() {
+    if (!currentUsername || profileOpen) {
+      setSyncStatus('local');
+      return Promise.resolve(false);
+    }
+    setSyncStatus('syncing');
+    // Serialkan PUT supaya respons jaringan yang lambat tidak menimpa
+    // daftar yang lebih baru dari perubahan berikutnya.
+    syncChain = syncChain.catch(function () { return false; }).then(async function () {
+      try {
+        var res = await fetchWithTimeout('/api/addons', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ addons: addonUrls() })
+        }, 10000);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        setSyncStatus('synced');
+        return true;
+      } catch (e) {
+        setSyncStatus('local');
+        return false;
+      }
+    });
+    return syncChain;
+  }
+
+  function queueAddonSync() {
+    if (!currentUsername || profileOpen) {
+      setSyncStatus('local');
+      return;
+    }
+    syncPending = true;
+    setSyncStatus('syncing');
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(function () {
+      syncTimer = null;
+      syncPending = false;
+      pushAddonsToServer();
+    }, 500);
+  }
+
+  async function initializeAddons() {
+    if (!currentUsername || profileOpen) {
+      addons = loadLocalAddons();
+      setSyncStatus('local');
+      return;
+    }
+
+    var localList = readLocalAddons();
+    try {
+      var res = await fetchWithTimeout('/api/addons', { method: 'GET' }, 8000);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      var data = await res.json();
+      if (!data || !Array.isArray(data.addons)) throw new Error('Respons sinkron tidak valid.');
+
+      var seen = {};
+      var serverUrls = data.addons.filter(function (url) {
+        if (typeof url !== 'string' || !url || seen[url]) return false;
+        seen[url] = true;
+        return true;
+      });
+
+      if (serverUrls.length || data.exists) {
+        var localByUrl = {};
+        localList.forEach(function (addon) { localByUrl[addon.manifestUrl] = addon; });
+        addons = serverUrls.map(function (url) {
+          return localByUrl[url] || { manifestUrl: url, manifest: null };
+        });
+        // Daftar server adalah sumber kebenaran; jangan hidupkan lagi bawaan
+        // yang mungkin sudah dihapus akun ini di perangkat lain.
+        storageSet(activeSeededKey, '1');
+        storageSet(activeSeededSubsKey, '1');
+        saveAddons();
+        setSyncStatus('synced');
+        return;
+      }
+
+      if (localList.length) {
+        addons = localList;
+        applyDefaultSeeds(addons);
+      } else {
+        addons = [];
+        applyDefaultSeeds(addons);
+      }
+      saveAddons();
+      await pushAddonsToServer();
+    } catch (e) {
+      addons = loadLocalAddons();
+      setSyncStatus('local');
+    }
   }
 
   function updateSidebarCount() {
@@ -1217,6 +1412,7 @@
         var index = Number(btn.getAttribute('data-remove-addon'));
         var removed = addons.splice(index, 1)[0];
         saveAddons();
+        queueAddonSync();
         renderAddonList();
         updateSidebarCount();
         toast('Add-on ' + ((removed.manifest && removed.manifest.name) || '') + ' dihapus.');
@@ -1250,7 +1446,9 @@
       '<p class="eyebrow">Pengaturan</p>' +
       '<h1 class="page-title">Add-on</h1>' +
       '<p class="page-sub">Joyplay datang dalam keadaan kosong. Katalog, stream, dan subtitle ' +
-      'semuanya datang dari add-on yang kamu pasang di sini. Daftarnya tersimpan hanya di browser ini.</p>' +
+      'semuanya datang dari add-on yang kamu pasang di sini.</p>' +
+      '<p id="sync-status" class="sync-status sync-' + syncStatus + '" role="status" aria-live="polite">' +
+      esc(syncStatusText()) + '</p>' +
       '<section class="addon-form-card">' +
       '<h2>Pasang add-on</h2>' +
       '<p>Tempel URL manifest add-on Stremio, biasanya berakhiran <code>/manifest.json</code>. ' +
@@ -1305,6 +1503,7 @@
         }
         addons.push({ manifestUrl: url, manifest: manifest });
         saveAddons();
+        queueAddonSync();
         renderAddonList();
         updateSidebarCount();
         input.value = '';
@@ -1330,6 +1529,7 @@
   }
 
   function route() {
+    if (!appReady) return;
     if (cleanupView) {
       try { cleanupView(); } catch (e) { /* abaikan */ }
       cleanupView = null;
@@ -1357,6 +1557,84 @@
     }
   }
 
+  function renderProfile() {
+    var displayName = currentUsername || 'Tamu';
+    var initial = displayName.charAt(0).toUpperCase() || '?';
+    var card = document.getElementById('profile-card');
+    var mobile = document.getElementById('mobile-profile');
+    var avatar = document.getElementById('profile-avatar');
+    var name = document.getElementById('profile-name');
+    var logoutButton = document.getElementById('logout-button');
+    var mobileAvatar = document.getElementById('mobile-profile-avatar');
+    var mobileName = document.getElementById('mobile-profile-name');
+    var mobileLogoutButton = document.getElementById('mobile-logout-button');
+
+    if (avatar) avatar.textContent = initial;
+    if (name) name.textContent = displayName;
+    if (logoutButton) logoutButton.hidden = profileOpen;
+    if (card) card.hidden = false;
+
+    if (mobileAvatar) mobileAvatar.textContent = initial;
+    if (mobileName) {
+      mobileName.textContent = displayName;
+      mobileName.title = displayName;
+    }
+    if (mobileLogoutButton) mobileLogoutButton.hidden = profileOpen;
+    if (mobile) mobile.hidden = false;
+  }
+
+  async function logout() {
+    var buttons = [
+      document.getElementById('logout-button'),
+      document.getElementById('mobile-logout-button')
+    ];
+    buttons.forEach(function (button) { if (button) button.disabled = true; });
+
+    if (syncPending) {
+      clearTimeout(syncTimer);
+      syncTimer = null;
+      syncPending = false;
+      await pushAddonsToServer();
+    } else {
+      await syncChain.catch(function () { return false; });
+    }
+
+    try {
+      await fetchWithTimeout('/api/logout', { method: 'POST' }, 8000);
+    } catch (e) {
+      // Tetap arahkan ke login; cookie kedaluwarsa/ditolak server akan ditangani middleware.
+    } finally {
+      window.location.replace('/login.html');
+    }
+  }
+
+  async function initializeApp() {
+    var identity = { username: null, open: true };
+    try {
+      var res = await fetchWithTimeout('/api/me', { method: 'GET' }, 10000);
+      if (res.status === 401) {
+        window.location.replace('/login.html');
+        return;
+      }
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      identity = await res.json();
+    } catch (e) {
+      // Preview lokal tanpa serverless function tetap jalan sebagai Tamu.
+      identity = { username: null, open: true };
+    }
+
+    currentUsername = identity && typeof identity.username === 'string' && identity.username
+      ? identity.username
+      : null;
+    profileOpen = !currentUsername;
+    configureProfileStorage(currentUsername);
+    renderProfile();
+    await initializeAddons();
+    appReady = true;
+    updateSidebarCount();
+    route();
+  }
+
   document.getElementById('search-form').addEventListener('submit', function (event) {
     event.preventDefault();
     var q = document.getElementById('search-input').value.trim();
@@ -1366,7 +1644,11 @@
     else location.hash = target;
   });
 
+  var logoutButton = document.getElementById('logout-button');
+  var mobileLogoutButton = document.getElementById('mobile-logout-button');
+  if (logoutButton) logoutButton.addEventListener('click', logout);
+  if (mobileLogoutButton) mobileLogoutButton.addEventListener('click', logout);
+
   window.addEventListener('hashchange', route);
-  updateSidebarCount();
-  route();
+  initializeApp();
 })();
