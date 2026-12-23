@@ -445,11 +445,48 @@
 
   // Skor urutan server mengikuti bahasa dubbing pilihan:
   // original mengangkat stream original dan menurunkan yang dubbed.
+  // Codec audio file yang sering bisu di Chrome Android: AC3/EAC3/DTS.
+  // Cek dukungan browser ini sendiri, jangan menebak.
+  var audioCodecSupport = {};
+  function browserCanDecodeAudio(codec) {
+    if (codec in audioCodecSupport) return audioCodecSupport[codec];
+    var mime = {
+      ac3: 'audio/mp4; codecs="ac-3"',
+      eac3: 'audio/mp4; codecs="ec-3"',
+      dts: 'audio/mp4; codecs="dtsc"',
+      aac: 'audio/mp4; codecs="mp4a.40.2"'
+    }[codec];
+    var ok = false;
+    try {
+      ok = !!(window.MediaSource && MediaSource.isTypeSupported(mime));
+    } catch (e) { ok = false; }
+    audioCodecSupport[codec] = ok;
+    return ok;
+  }
+
+  function streamAudioCodec(text) {
+    var lower = String(text || '').toLowerCase();
+    if (/\b(dts|dts-hd|truehd|atmos)\b/.test(lower)) return 'dts';
+    if (/\b(eac3|e-ac-3|ddp|dd\+|dolby digital plus)\b/.test(lower)) return 'eac3';
+    if (/\b(ac3|ac-3|dd5|dolby digital)\b/.test(lower)) return 'ac3';
+    if (/\baac\b/.test(lower)) return 'aac';
+    if (/\b(mp3|opus)\b/.test(lower)) return 'aac';
+    return '';
+  }
+
   function streamAudioScore(stream) {
     var text = ((stream && stream.name) || '') + ' ' +
       ((stream && stream.description) || '') + ' ' + ((stream && stream.title) || '');
     var lower = text.toLowerCase();
     var score = 0;
+    // Urutan codec: AAC hampir selalu bunyi di browser. AC3/EAC3/DTS
+    // sering bisu di Chrome Android, jadi turunkan jauh kalau browser
+    // ini memang tidak bisa mendekodenya.
+    var codec = streamAudioCodec(lower);
+    if (codec === 'aac') score += 4;
+    else if (codec && !browserCanDecodeAudio(codec)) score -= 8;
+    if (/\b(5\.1|7\.1)\b/.test(lower) && codec !== 'aac') score -= 2;
+    if (/\b(2\.0|stereo)\b/.test(lower)) score += 1;
     audioPrefs().forEach(function (pref, i) {
       var weight = i === 0 ? 3 : 1.5;
       if (pref === 'original') {
@@ -2223,6 +2260,8 @@
         addonUrl: addonUrl || '',
         backHash: location.hash
       };
+      var riskyCodec = streamAudioCodec(name + ' ' + title);
+      var codecWarn = riskyCodec && riskyCodec !== 'aac' && !browserCanDecodeAudio(riskyCodec);
       var multiAudio = /dual[ -]?audio|multi[ -]?audio|multi[ -]?language/i.test(name + ' ' + title);
       var hindiMention = /hindi/i.test(name + ' ' + title);
       var isLast = !!(serverPickerState && serverPickerState.lastStream &&
@@ -2231,6 +2270,10 @@
       return '<button type="button" class="stream-item' + (isLast ? ' last-selected' : '') +
         '" data-stream-key="' + key + '">' +
         playIcon + body +
+        (codecWarn
+          ? '<span class="stream-note stream-audio-warn">Audio ' + riskyCodec.toUpperCase() +
+            ': di browser ini kemungkinan bisu. Pilih server AAC kalau ada.</span>'
+          : '') +
         (multiAudio || hindiMention
           ? '<span class="stream-note stream-audio-warn">Multi-audio: di browser trek audionya tidak bisa diganti, ' +
             'yang bunyi trek bawaan file' + (hindiMention ? ' (sering Hindi)' : '') + '.</span>'
@@ -2846,7 +2889,23 @@
         showControls();
       }
     });
-    video.addEventListener('playing', function () { loadingEl.hidden = true; syncPlayIcon(); });
+    video.addEventListener('playing', function () {
+      loadingEl.hidden = true; syncPlayIcon();
+      setTimeout(function () {
+        if (seq !== renderSeq || video.paused || video.muted || video.volume === 0) return;
+        var decoded = video.webkitAudioDecodedByteCount;
+        if (typeof decoded === 'number' && decoded === 0 && video.currentTime > 2) {
+          var status = document.getElementById('audio-status');
+          if (status) {
+            status.textContent = 'Video jalan tapi tidak ada audio yang terdekode. ' +
+              'Kemungkinan codec audionya AC3/EAC3/DTS yang tidak bisa diputar browser ini. ' +
+              'Kembali ke Pilih Server dan ambil server AAC/2.0.';
+          }
+          toast('Stream ini bisu di browser (codec audio tidak didukung). Pilih server AAC ya.');
+          showControls();
+        }
+      }, 4000);
+    });
     video.addEventListener('canplay', function () { loadingEl.hidden = true; });
     video.addEventListener('error', function () {
       var code = video.error && video.error.code;
