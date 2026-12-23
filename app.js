@@ -366,6 +366,9 @@
     subtitleBackground: '#000000',
     subtitleBackgroundTransparent: true,
     subtitleBold: false,
+    audioPrimary: 'original',
+    audioSecondary: '',
+    audioOnlyPreferred: false,
     autoplayNext: true,
     autoplayPopupSeconds: 10,
     seekSeconds: 10,
@@ -402,6 +405,94 @@
   function langGroup(lang) {
     var code = String(lang || '').toLowerCase().split('-')[0];
     return LANG_GROUPS[code] || code;
+  }
+
+  // Nama bahasa Inggris yang biasa muncul di label stream add-on.
+  var AUDIO_LANG_WORDS = {
+    eng: ['english'], ind: ['indonesian', 'bahasa indonesia'], msa: ['malay'],
+    ara: ['arabic'], spa: ['spanish'], por: ['portuguese'], fra: ['french'],
+    deu: ['german'], ita: ['italian'], nld: ['dutch'], rus: ['russian'],
+    hin: ['hindi'], tha: ['thai'], vie: ['vietnamese'], jpn: ['japanese'],
+    kor: ['korean'], zho: ['chinese', 'mandarin'], tgl: ['tagalog', 'filipino'],
+    tur: ['turkish'], pol: ['polish'], swe: ['swedish'], dan: ['danish'],
+    nor: ['norwegian'], fin: ['finnish'], ces: ['czech'], ell: ['greek'],
+    heb: ['hebrew'], ukr: ['ukrainian'], ron: ['romanian'], hun: ['hungarian']
+  };
+
+  function audioPrefs() {
+    var cfg = settings();
+    return [cfg.audioPrimary || 'original', cfg.audioSecondary || '']
+      .filter(function (v, i, arr) { return v && arr.indexOf(v) === i; });
+  }
+
+  function isDubbedText(text) {
+    return /\b(dubbed|dubbing|dub)\b/.test(String(text || '').toLowerCase());
+  }
+
+  function isOriginalText(text) {
+    return /\b(original|orig|default)\b/.test(String(text || '').toLowerCase());
+  }
+
+  // Skor urutan server mengikuti bahasa dubbing pilihan:
+  // original mengangkat stream original dan menurunkan yang dubbed.
+  function streamAudioScore(stream) {
+    var text = ((stream && stream.name) || '') + ' ' +
+      ((stream && stream.description) || '') + ' ' + ((stream && stream.title) || '');
+    var lower = text.toLowerCase();
+    var score = 0;
+    audioPrefs().forEach(function (pref, i) {
+      var weight = i === 0 ? 3 : 1.5;
+      if (pref === 'original') {
+        if (isOriginalText(lower)) score += weight;
+        if (/dual[ -]?audio|multi[ -]?audio/.test(lower)) score += weight / 2;
+        if (isDubbedText(lower)) score -= weight;
+      } else {
+        var words = AUDIO_LANG_WORDS[langGroup(pref)] || [];
+        if (words.some(function (w) { return lower.indexOf(w) !== -1; })) score += weight;
+      }
+    });
+    return score;
+  }
+
+  function sortStreamsByAudio(streams) {
+    return (streams || []).map(function (stream, i) {
+      return { stream: stream, i: i, score: streamAudioScore(stream) };
+    }).sort(function (a, b) {
+      return b.score - a.score || a.i - b.i;
+    }).map(function (entry) { return entry.stream; });
+  }
+
+  // Pilih trek audio sesuai pilihan dubbing. 'original' = trek yang
+  // ditandai original/default; kalau tidak ada tanda, trek pertama
+  // yang bukan dubbed.
+  function pickAudioTrack(tracks) {
+    var prefs = audioPrefs();
+    for (var i = 0; i < prefs.length; i++) {
+      var pref = prefs[i];
+      var found = null;
+      if (pref === 'original') {
+        found = tracks.filter(function (t) {
+          return t.isDefault || isOriginalText(t.label);
+        })[0] || tracks.filter(function (t) {
+          return !isDubbedText(t.label);
+        })[0];
+      } else {
+        found = tracks.filter(function (t) {
+          return t.lang && langGroup(t.lang) === langGroup(pref);
+        })[0];
+      }
+      if (found) return found;
+    }
+    return tracks[0] || null;
+  }
+
+  function audioTrackVisible(track, chosen) {
+    if (!settings().audioOnlyPreferred) return true;
+    if (chosen && track.index === chosen.index) return true;
+    return audioPrefs().some(function (pref) {
+      if (pref === 'original') return track.isDefault || isOriginalText(track.label);
+      return track.lang && langGroup(track.lang) === langGroup(pref);
+    });
   }
 
   function emptyUserData() {
@@ -2028,7 +2119,7 @@
         groupEl.innerHTML =
           '<h3 class="stream-group-head">' + esc(addon.manifest.name) + '</h3>' +
           '<div class="stream-list">' +
-          streams.map(function (s) { return streamItemHTML(s, type, videoId, context, addon.manifestUrl); }).join('') +
+          sortStreamsByAudio(streams).map(function (s) { return streamItemHTML(s, type, videoId, context, addon.manifestUrl); }).join('') +
           '</div>';
         bindStreamButtons(groupEl);
         finishProvider();
@@ -2630,38 +2721,45 @@
       var label = document.getElementById('audio-label');
       if (!select) return;
       var tracks = [];
+      var applyTrack = null;
       if (hls && hls.audioTracks && hls.audioTracks.length > 1) {
         tracks = hls.audioTracks.map(function (track, i) {
           return {
             index: i,
+            lang: track.lang || '',
+            isDefault: !!(track.default || track.autoselect),
             label: track.name || langLabel(track.lang) || ('Audio ' + (i + 1))
           };
         });
-        select.innerHTML = tracks.map(function (t) {
-          return '<option value="' + t.index + '">' + esc(t.label) + '</option>';
-        }).join('');
-        select.value = String(hls.audioTrack >= 0 ? hls.audioTrack : 0);
-        select.hidden = false;
-        if (label) label.hidden = false;
-        select.onchange = function () { hls.audioTrack = Number(select.value); };
+        applyTrack = function (index) { hls.audioTrack = index; };
       } else if (video.audioTracks && video.audioTracks.length > 1) {
         tracks = Array.prototype.slice.call(video.audioTracks).map(function (track, i) {
           return {
             index: i,
+            lang: track.language || '',
+            isDefault: !!track.enabled,
             label: track.label || langLabel(track.language) || ('Audio ' + (i + 1))
           };
         });
-        select.innerHTML = tracks.map(function (t) {
-          return '<option value="' + t.index + '">' + esc(t.label) + '</option>';
-        }).join('');
-        select.hidden = false;
-        if (label) label.hidden = false;
-        select.onchange = function () {
+        applyTrack = function (index) {
           Array.prototype.slice.call(video.audioTracks).forEach(function (track, i) {
-            track.enabled = i === Number(select.value);
+            track.enabled = i === index;
           });
         };
       }
+      if (!tracks.length || !applyTrack) return;
+      var chosen = pickAudioTrack(tracks);
+      var visible = tracks.filter(function (t) { return audioTrackVisible(t, chosen); });
+      select.innerHTML = visible.map(function (t) {
+        return '<option value="' + t.index + '">' + esc(t.label) + '</option>';
+      }).join('');
+      if (chosen) {
+        applyTrack(chosen.index);
+        select.value = String(chosen.index);
+      }
+      select.hidden = false;
+      if (label) label.hidden = false;
+      select.onchange = function () { applyTrack(Number(select.value)); };
     }
 
     var url = stream.url;
@@ -3302,8 +3400,12 @@
 
   /* ---------------- View: Pengaturan ---------------- */
 
-  function languageOptionsHTML(selected, includeNone) {
+  function languageOptionsHTML(selected, includeNone, includeOriginal) {
     return (includeNone ? '<option value="">Tidak ada</option>' : '') +
+      (includeOriginal
+        ? '<option value="original"' + (selected === 'original' ? ' selected' : '') +
+          '>Bahasa original film</option>'
+        : '') +
       SUBTITLE_LANGUAGES.map(function (code) {
         return '<option value="' + code + '"' +
           (langGroup(selected) === code ? ' selected' : '') + '>' +
@@ -3375,6 +3477,22 @@
       '<span>Contoh subtitle bahasa Indonesia</span></div>' +
       '</section>' +
 
+      '<section class="settings-card"><h2 class="section-title">Player · Audio / Dubbing</h2>' +
+      '<div class="setting-row"><label class="setting-text" for="set-audio-primary">' +
+      '<span class="setting-label">Bahasa dubbing utama</span>' +
+      '<span class="setting-desc">Dipilih otomatis di player dan servernya diurutkan paling atas. ' +
+      'Bahasa original film berarti suara asli filmnya, bukan dubbing bahasa lain.</span></label>' +
+      '<select id="set-audio-primary" class="text-input">' +
+      languageOptionsHTML(cfg.audioPrimary, false, true) + '</select></div>' +
+      '<div class="setting-row"><label class="setting-text" for="set-audio-secondary">' +
+      '<span class="setting-label">Bahasa dubbing kedua</span>' +
+      '<span class="setting-desc">Dipakai bila bahasa utama tidak tersedia.</span></label>' +
+      '<select id="set-audio-secondary" class="text-input">' +
+      languageOptionsHTML(cfg.audioSecondary, true, true) + '</select></div>' +
+      switchRowHTML('set-audio-only', 'Hanya tampilkan bahasa pilihan',
+        'Daftar trek audio di player hanya berisi bahasa utama dan kedua.', cfg.audioOnlyPreferred) +
+      '</section>' +
+
       '<section class="settings-card"><h2 class="section-title">Player · Putar Otomatis</h2>' +
       switchRowHTML('set-autoplay', 'Putar episode berikutnya otomatis',
         'Popup hitung mundur muncul menjelang episode selesai.', cfg.autoplayNext) +
@@ -3440,6 +3558,9 @@
     bindSwitch('set-sub-only', 'subtitleOnlyPreferred');
     bindSwitch('set-sub-bg-transparent', 'subtitleBackgroundTransparent');
     bindSwitch('set-sub-bold', 'subtitleBold');
+    bindValue('set-audio-primary', 'audioPrimary');
+    bindValue('set-audio-secondary', 'audioSecondary');
+    bindSwitch('set-audio-only', 'audioOnlyPreferred');
     bindValue('set-sub-color', 'subtitleColor');
     bindValue('set-sub-bg', 'subtitleBackground');
     bindSwitch('set-autoplay', 'autoplayNext');
