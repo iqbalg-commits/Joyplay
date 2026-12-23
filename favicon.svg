@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Joyplay">
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#143325" stroke="#1e4632" stroke-width="2"/>
+  <path d="M26 20 L46 32 L26 44 Z" fill="#f5821f" stroke="#f5821f" stroke-width="4" stroke-linejoin="round"/>
+</svg>

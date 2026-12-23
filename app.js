@@ -145,12 +145,14 @@
 
   function configureProfileStorage(username) {
     if (!username) {
+      activeUserDataKey = LS_USERDATA;
       activeAddonKey = LS_ADDONS;
       activeSeededKey = LS_SEEDED;
       activeSeededSubsKey = LS_SEEDED_SUBS;
       return;
     }
 
+    activeUserDataKey = LS_USERDATA + '.' + username;
     activeAddonKey = LS_ADDONS + '.' + username;
     activeSeededKey = LS_SEEDED + '.' + username;
     activeSeededSubsKey = LS_SEEDED_SUBS + '.' + username;
@@ -342,6 +344,426 @@
     if (el) el.textContent = addons.length + ' add-on terpasang';
   }
 
+  /* ---------------- Data pengguna: pustaka, progres, pengaturan ---------------- */
+
+  var LS_USERDATA = 'kosongan.userdata.v1';
+  var activeUserDataKey = LS_USERDATA;
+  var userdataSyncStatus = 'local';
+  var userdataSyncTimer = null;
+  var userdataSyncPending = false;
+  var userdataSyncChain = Promise.resolve();
+
+  var DEFAULT_SETTINGS = {
+    spotlight: true,
+    subtitlePrimary: 'ind',
+    subtitleSecondary: '',
+    subtitleOnlyPreferred: false,
+    subtitleSize: 100,
+    subtitlePosition: 5,
+    subtitleColor: '#ffffff',
+    subtitleBackground: '#000000',
+    subtitleBackgroundTransparent: true,
+    subtitleBold: false,
+    autoplayNext: true,
+    autoplayPopupSeconds: 10,
+    seekSeconds: 10,
+    seekShiftSeconds: 3
+  };
+
+  var SUBTITLE_LANGUAGES = [
+    'ind', 'eng', 'msa', 'ara', 'spa', 'por', 'fra', 'deu', 'ita', 'nld',
+    'rus', 'hin', 'tha', 'vie', 'jpn', 'kor', 'zho', 'tgl', 'tur', 'pol',
+    'swe', 'dan', 'nor', 'fin', 'ces', 'ell', 'heb', 'ukr', 'ron', 'hun'
+  ];
+
+  var LANG_GROUPS = {
+    id: 'ind', ind: 'ind',
+    en: 'eng', eng: 'eng',
+    ms: 'msa', may: 'msa', msa: 'msa',
+    ar: 'ara', ara: 'ara',
+    es: 'spa', spa: 'spa',
+    pt: 'por', por: 'por', pob: 'por', pb: 'por',
+    fr: 'fra', fre: 'fra', fra: 'fra',
+    de: 'deu', ger: 'deu', deu: 'deu',
+    it: 'ita', ita: 'ita',
+    nl: 'nld', dut: 'nld', nld: 'nld',
+    ru: 'rus', rus: 'rus',
+    hi: 'hin', hin: 'hin',
+    th: 'tha', tha: 'tha',
+    vi: 'vie', vie: 'vie',
+    ja: 'jpn', jpn: 'jpn',
+    ko: 'kor', kor: 'kor',
+    zh: 'zho', chi: 'zho', zho: 'zho',
+    tl: 'tgl', tgl: 'tgl', fil: 'tgl'
+  };
+
+  function langGroup(lang) {
+    var code = String(lang || '').toLowerCase().split('-')[0];
+    return LANG_GROUPS[code] || code;
+  }
+
+  function emptyUserData() {
+    return {
+      library: [],
+      progress: {},
+      watched: {},
+      settings: {},
+      settingsUpdatedAt: 0,
+      updatedAt: 0
+    };
+  }
+
+  function normalizeUserData(raw) {
+    var out = emptyUserData();
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    if (Array.isArray(raw.library)) {
+      var seen = {};
+      out.library = raw.library.filter(function (item) {
+        if (!item || typeof item.id !== 'string' || !item.id) return false;
+        var key = (item.type || 'movie') + ':' + item.id;
+        if (seen[key]) return false;
+        seen[key] = true;
+        return true;
+      });
+    }
+    if (raw.progress && typeof raw.progress === 'object' && !Array.isArray(raw.progress)) {
+      Object.keys(raw.progress).forEach(function (key) {
+        var p = raw.progress[key];
+        if (p && typeof p === 'object' && typeof p.id === 'string') out.progress[key] = p;
+      });
+    }
+    if (raw.watched && typeof raw.watched === 'object' && !Array.isArray(raw.watched)) {
+      Object.keys(raw.watched).forEach(function (key) {
+        var w = raw.watched[key];
+        if (w && typeof w === 'object') out.watched[key] = w;
+      });
+    }
+    if (raw.settings && typeof raw.settings === 'object' && !Array.isArray(raw.settings)) {
+      out.settings = raw.settings;
+    }
+    out.settingsUpdatedAt = Number(raw.settingsUpdatedAt) || 0;
+    out.updatedAt = Number(raw.updatedAt) || 0;
+    return out;
+  }
+
+  // Gabung data lokal + server: per item yang paling baru menang,
+  // pengaturan mengikuti settingsUpdatedAt terbaru.
+  function mergeUserData(localRaw, serverRaw) {
+    var local = normalizeUserData(localRaw);
+    var server = normalizeUserData(serverRaw);
+    var out = emptyUserData();
+
+    var byKey = {};
+    local.library.concat(server.library).forEach(function (item) {
+      var key = (item.type || 'movie') + ':' + item.id;
+      var stamp = Math.max(Number(item.lastWatchedAt) || 0, Number(item.addedAt) || 0);
+      if (!byKey[key] || stamp >= byKey[key].stamp) {
+        byKey[key] = { item: item, stamp: stamp };
+      }
+    });
+    out.library = Object.keys(byKey).map(function (key) { return byKey[key].item; });
+
+    [local.progress, server.progress].forEach(function (map) {
+      Object.keys(map).forEach(function (key) {
+        var cur = out.progress[key];
+        if (!cur || (Number(map[key].updatedAt) || 0) >= (Number(cur.updatedAt) || 0)) {
+          out.progress[key] = map[key];
+        }
+      });
+    });
+
+    [local.watched, server.watched].forEach(function (map) {
+      Object.keys(map).forEach(function (key) {
+        var cur = out.watched[key];
+        if (!cur || (Number(map[key].at) || 0) >= (Number(cur.at) || 0)) {
+          out.watched[key] = map[key];
+        }
+      });
+    });
+
+    if ((server.settingsUpdatedAt || 0) >= (local.settingsUpdatedAt || 0)) {
+      out.settings = server.settings;
+      out.settingsUpdatedAt = server.settingsUpdatedAt;
+    } else {
+      out.settings = local.settings;
+      out.settingsUpdatedAt = local.settingsUpdatedAt;
+    }
+    out.updatedAt = Math.max(local.updatedAt || 0, server.updatedAt || 0);
+    return out;
+  }
+
+  var userData = emptyUserData();
+
+  function settings() {
+    var merged = {};
+    Object.keys(DEFAULT_SETTINGS).forEach(function (key) {
+      merged[key] = DEFAULT_SETTINGS[key];
+    });
+    Object.keys(userData.settings || {}).forEach(function (key) {
+      if (userData.settings[key] !== undefined) merged[key] = userData.settings[key];
+    });
+    return merged;
+  }
+
+  function updateSettings(patch) {
+    Object.keys(patch).forEach(function (key) {
+      userData.settings[key] = patch[key];
+    });
+    userData.settingsUpdatedAt = Date.now();
+    touchUserData();
+  }
+
+  function saveUserDataLocal() {
+    storageSet(activeUserDataKey, JSON.stringify(userData));
+  }
+
+  function touchUserData() {
+    userData.updatedAt = Date.now();
+    saveUserDataLocal();
+    queueUserDataSync();
+  }
+
+  function setUserdataSyncStatus(status) {
+    userdataSyncStatus = status;
+    document.querySelectorAll('[data-userdata-sync]').forEach(function (el) {
+      el.textContent = status === 'synced'
+        ? 'Tersinkron ke akun'
+        : status === 'syncing'
+          ? 'Menyinkronkan ke akun…'
+          : 'Hanya tersimpan di perangkat ini';
+      el.className = 'sync-status sync-' + status;
+    });
+  }
+
+  function pushUserDataToServer() {
+    if (!currentUsername || profileOpen) {
+      setUserdataSyncStatus('local');
+      return Promise.resolve(false);
+    }
+    setUserdataSyncStatus('syncing');
+    userdataSyncChain = userdataSyncChain.catch(function () { return false; }).then(async function () {
+      try {
+        var res = await fetchWithTimeout('/api/userdata', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userdata: userData })
+        }, 12000);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        setUserdataSyncStatus('synced');
+        return true;
+      } catch (e) {
+        setUserdataSyncStatus('local');
+        return false;
+      }
+    });
+    return userdataSyncChain;
+  }
+
+  function queueUserDataSync() {
+    if (!currentUsername || profileOpen) {
+      setUserdataSyncStatus('local');
+      return;
+    }
+    userdataSyncPending = true;
+    setUserdataSyncStatus('syncing');
+    clearTimeout(userdataSyncTimer);
+    userdataSyncTimer = setTimeout(function () {
+      userdataSyncTimer = null;
+      userdataSyncPending = false;
+      pushUserDataToServer();
+    }, 600);
+  }
+
+  function loadLocalUserData() {
+    try {
+      var raw = storageGet(activeUserDataKey);
+      return normalizeUserData(raw ? JSON.parse(raw) : null);
+    } catch (e) {
+      return emptyUserData();
+    }
+  }
+
+  async function initializeUserData() {
+    userData = loadLocalUserData();
+    if (!currentUsername || profileOpen) {
+      setUserdataSyncStatus('local');
+      return;
+    }
+    try {
+      var res = await fetchWithTimeout('/api/userdata', { method: 'GET' }, 8000);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      var data = await res.json();
+      if (data && data.exists && data.userdata) {
+        userData = mergeUserData(userData, data.userdata);
+        saveUserDataLocal();
+        setUserdataSyncStatus('synced');
+        // Dorong hasil gabungan supaya perangkat lain ikut mendapat data lokal ini.
+        queueUserDataSync();
+      } else {
+        await pushUserDataToServer();
+      }
+    } catch (e) {
+      setUserdataSyncStatus('local');
+    }
+  }
+
+  function metaSnapshot(meta, type) {
+    return {
+      id: String(meta.id),
+      type: type || meta.type || 'movie',
+      name: meta.name || 'Tanpa judul',
+      poster: meta.poster || '',
+      background: meta.background || '',
+      year: meta.releaseInfo || meta.year || ''
+    };
+  }
+
+  function libraryKey(type, id) {
+    return (type || 'movie') + ':' + id;
+  }
+
+  function findLibraryItem(type, id) {
+    var key = libraryKey(type, id);
+    return userData.library.filter(function (item) {
+      return libraryKey(item.type, item.id) === key;
+    })[0] || null;
+  }
+
+  function isInLibrary(type, id) {
+    return !!findLibraryItem(type, id);
+  }
+
+  function addToLibrary(snapshot) {
+    if (isInLibrary(snapshot.type, snapshot.id)) return false;
+    var item = {};
+    Object.keys(snapshot).forEach(function (key) { item[key] = snapshot[key]; });
+    item.addedAt = Date.now();
+    item.lastWatchedAt = 0;
+    userData.library.unshift(item);
+    touchUserData();
+    return true;
+  }
+
+  function removeFromLibrary(type, id) {
+    var key = libraryKey(type, id);
+    var before = userData.library.length;
+    userData.library = userData.library.filter(function (item) {
+      return libraryKey(item.type, item.id) !== key;
+    });
+    if (userData.library.length !== before) touchUserData();
+    return userData.library.length !== before;
+  }
+
+  function toggleLibrary(snapshot) {
+    if (isInLibrary(snapshot.type, snapshot.id)) {
+      removeFromLibrary(snapshot.type, snapshot.id);
+      return false;
+    }
+    addToLibrary(snapshot);
+    return true;
+  }
+
+  function touchLibraryItem(type, id) {
+    var item = findLibraryItem(type, id);
+    if (item) item.lastWatchedAt = Date.now();
+  }
+
+  function isWatched(videoId) {
+    return !!(videoId && userData.watched[videoId]);
+  }
+
+  function setWatched(entry, watched) {
+    if (!entry || !entry.videoId) return;
+    if (watched) {
+      userData.watched[entry.videoId] = {
+        id: entry.id,
+        type: entry.type,
+        videoId: entry.videoId,
+        season: entry.season != null ? entry.season : null,
+        episode: entry.episode != null ? entry.episode : null,
+        at: Date.now()
+      };
+    } else {
+      delete userData.watched[entry.videoId];
+    }
+    touchUserData();
+  }
+
+  function saveProgress(entry) {
+    if (!entry || !entry.videoId || !entry.duration) return;
+    if (entry.position < 15) return; // baru mulai, jangan masuk Lanjut Menonton
+    if (entry.position / entry.duration > 0.92) {
+      delete userData.progress[entry.videoId];
+      userData.watched[entry.videoId] = {
+        id: entry.id, type: entry.type, videoId: entry.videoId,
+        season: entry.season != null ? entry.season : null,
+        episode: entry.episode != null ? entry.episode : null,
+        at: Date.now()
+      };
+    } else {
+      userData.progress[entry.videoId] = entry;
+    }
+    touchLibraryItem(entry.type, entry.id);
+    touchUserData();
+  }
+
+  function clearProgress(videoId) {
+    if (userData.progress[videoId]) {
+      delete userData.progress[videoId];
+      touchUserData();
+    }
+  }
+
+  function continueWatchingList() {
+    return Object.keys(userData.progress)
+      .map(function (key) { return userData.progress[key]; })
+      .filter(function (p) {
+        return p && p.duration && p.position > 0 && p.position / p.duration <= 0.92;
+      })
+      .sort(function (a, b) { return (b.updatedAt || 0) - (a.updatedAt || 0); });
+  }
+
+  function formatClock(totalSeconds) {
+    var s = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+    var h = Math.floor(s / 3600);
+    var m = Math.floor((s % 3600) / 60);
+    var sec = s % 60;
+    var mm = h > 0 && m < 10 ? '0' + m : String(m);
+    var ss = sec < 10 ? '0' + sec : String(sec);
+    return (h > 0 ? h + ':' : '') + mm + ':' + ss;
+  }
+
+  function formatRemaining(progress) {
+    var left = Math.max(0, (progress.duration || 0) - (progress.position || 0));
+    if (left >= 3600) return 'Sisa ' + Math.round(left / 360) / 10 + ' jam';
+    if (left >= 60) return 'Sisa ' + Math.ceil(left / 60) + ' menit';
+    return 'Sisa ' + Math.ceil(left) + ' detik';
+  }
+
+  // Pilih indeks subtitle terbaik menurut pengaturan bahasa utama/kedua.
+  function chooseSubtitleIndex(all, cfg) {
+    var primary = langGroup(cfg && cfg.subtitlePrimary);
+    var secondary = langGroup(cfg && cfg.subtitleSecondary);
+    var best = -1;
+    var bestRank = 99;
+    (all || []).forEach(function (sub, i) {
+      var group = langGroup(sub.lang);
+      var rank = group && group === primary ? 0 : group && secondary && group === secondary ? 1 : 2;
+      if (rank < bestRank) {
+        bestRank = rank;
+        best = i;
+      }
+    });
+    return bestRank <= 1 ? best : -1;
+  }
+
+  function subtitleRank(lang, cfg) {
+    var group = langGroup(lang);
+    if (group && group === langGroup(cfg.subtitlePrimary)) return 0;
+    if (group && cfg.subtitleSecondary && group === langGroup(cfg.subtitleSecondary)) return 1;
+    return 2;
+  }
+
   /* ---------------- Fetch (langsung, fallback proxy) ---------------- */
 
   function fetchOnce(url, ms) {
@@ -457,6 +879,8 @@
       '<div class="catalog-head">' +
       '<h2 class="catalog-title">' + esc(title) + '</h2>' +
       '<span class="catalog-source">' + esc(entry.addon.manifest.name) + '</span>' +
+      '<a class="see-all" href="#/discover" data-see-all="' + esc(catalogKeyOf(entry)) +
+      '" data-see-all-type="' + esc(cat.type) + '">Lihat Semua &gt;</a>' +
       '<div class="catalog-nav">' +
       '<button type="button" data-scroll="-1" aria-label="Geser katalog ke kiri">' +
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m14 6-6 6 6 6"/></svg></button>' +
@@ -485,12 +909,238 @@
     return true;
   }
 
+  /* ---------------- Putar dari progres / episode berikut ---------------- */
+
+  async function fetchMeta(type, id) {
+    await ensureManifests();
+    var providers = addons.filter(function (a) { return supports(a, 'meta', type, id); });
+    for (var i = 0; i < providers.length; i++) {
+      try {
+        var data = await fetchJSON(baseOf(providers[i].manifestUrl) + '/meta/' + type + '/' + id + '.json');
+        if (data && data.meta) return data.meta;
+      } catch (e) { /* coba provider berikutnya */ }
+    }
+    return null;
+  }
+
+  function episodeLabel(season, episode) {
+    if (season == null && episode == null) return '';
+    return 'S' + (season == null ? '?' : season) + ' E' + (episode == null ? '?' : episode);
+  }
+
+  // Ambil stream segar untuk satu video lalu buka player.
+  // opts: {type, videoId, title, meta, episode, resumeAt, preferAddonUrl, backHash}
+  async function startPlayback(opts) {
+    await ensureManifests();
+    var providers = addons.filter(function (a) {
+      return supports(a, 'stream', opts.type, opts.videoId);
+    });
+    if (opts.preferAddonUrl) {
+      providers.sort(function (a, b) {
+        var av = a.manifestUrl === opts.preferAddonUrl ? 0 : 1;
+        var bv = b.manifestUrl === opts.preferAddonUrl ? 0 : 1;
+        return av - bv;
+      });
+    }
+    for (var i = 0; i < providers.length; i++) {
+      try {
+        var data = await fetchJSON(
+          baseOf(providers[i].manifestUrl) + '/stream/' + opts.type + '/' + opts.videoId + '.json'
+        );
+        var streams = ((data && data.streams) || []).filter(function (s) { return s && s.url; });
+        if (streams.length) {
+          playerState = {
+            stream: streams[0],
+            type: opts.type,
+            videoId: opts.videoId,
+            contextTitle: opts.title,
+            meta: opts.meta || null,
+            episode: opts.episode || null,
+            resumeAt: opts.resumeAt || 0,
+            addonUrl: providers[i].manifestUrl,
+            backHash: opts.backHash || location.hash
+          };
+          if (location.hash === '#/player') {
+            if (cleanupView) {
+              try { cleanupView(); } catch (e) { /* abaikan */ }
+              cleanupView = null;
+            }
+            viewPlayer();
+          } else {
+            location.hash = '#/player';
+          }
+          return true;
+        }
+      } catch (e) { /* coba provider berikutnya */ }
+    }
+    return false;
+  }
+
+  async function resumeProgress(progress) {
+    toast('Memuat stream untuk melanjutkan…');
+    var meta = await fetchMeta(progress.type, progress.id);
+    var snapshot = meta ? metaSnapshot(meta, progress.type) : {
+      id: progress.id, type: progress.type, name: progress.name,
+      poster: progress.poster || '', background: progress.background || '', year: ''
+    };
+    var episode = null;
+    if (progress.type === 'series') {
+      episode = {
+        id: progress.videoId,
+        season: progress.season,
+        episode: progress.episode,
+        title: progress.episodeTitle || ''
+      };
+    }
+    var ok = await startPlayback({
+      type: progress.type,
+      videoId: progress.videoId,
+      title: progress.name + (episode ? ' — ' + episodeLabel(episode.season, episode.episode) : ''),
+      meta: meta ? Object.assign({}, snapshot, { videos: meta.videos || [] }) : snapshot,
+      episode: episode,
+      resumeAt: progress.position,
+      preferAddonUrl: progress.addonUrl || '',
+      backHash: '#/library'
+    });
+    if (!ok) {
+      toast('Stream tidak ditemukan. Membuka halaman detailnya.');
+      location.hash = '#/detail/' + encodeURIComponent(progress.type) + '/' +
+        encodeURIComponent(progress.id);
+    }
+  }
+
+  function continueCardHTML(progress) {
+    var pct = Math.min(100, Math.max(0, Math.round(progress.position / progress.duration * 100)));
+    var sub = progress.type === 'series'
+      ? episodeLabel(progress.season, progress.episode) +
+        (progress.episodeTitle ? ' · ' + progress.episodeTitle : '')
+      : formatRemaining(progress);
+    return '<div class="continue-card" data-continue="' + esc(progress.videoId) + '">' +
+      '<button type="button" class="continue-main" data-resume="' + esc(progress.videoId) +
+      '" aria-label="Lanjutkan ' + esc(progress.name) + '">' +
+      '<span class="continue-frame">' +
+      '<span class="poster-fallback">' + esc(progress.name || '?') + '</span>' +
+      (progress.poster
+        ? '<img src="' + esc(progress.poster) + '" alt="" loading="lazy" onerror="this.remove()">'
+        : '') +
+      '<span class="continue-play"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></span>' +
+      '<span class="progress-track"><span class="progress-fill" style="width:' + pct + '%"></span></span>' +
+      '</span>' +
+      '<span class="poster-name">' + esc(progress.name || 'Tanpa judul') + '</span>' +
+      '<span class="poster-meta">' + esc(sub) + ' · ' + esc(formatRemaining(progress)) + '</span>' +
+      '</button>' +
+      '<button type="button" class="continue-remove" data-remove-progress="' + esc(progress.videoId) +
+      '" aria-label="Hapus dari Lanjut Menonton" title="Hapus dari Lanjut Menonton">×</button>' +
+      '</div>';
+  }
+
+  function bindContinueCards(scopeEl, onChange) {
+    scopeEl.querySelectorAll('[data-resume]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var progress = userData.progress[btn.getAttribute('data-resume')];
+        if (progress) resumeProgress(progress);
+      });
+    });
+    scopeEl.querySelectorAll('[data-remove-progress]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        clearProgress(btn.getAttribute('data-remove-progress'));
+        toast('Dihapus dari Lanjut Menonton.');
+        if (onChange) onChange();
+      });
+    });
+  }
+
+  function continueRowHTML() {
+    var list = continueWatchingList();
+    if (!list.length) return '';
+    return '<section class="catalog-section" id="continue-section">' +
+      '<div class="catalog-head"><h2 class="catalog-title">Lanjut Menonton</h2></div>' +
+      '<div class="poster-row continue-row">' +
+      list.map(continueCardHTML).join('') +
+      '</div></section>';
+  }
+
   /* ---------------- View: Beranda ---------------- */
 
   async function viewHome() {
     var seq = ++renderSeq;
     setActiveNav('home');
-    app.innerHTML = '<div id="catalogs">' + skeletonRow() + '</div>';
+    var showSpotlight = settings().spotlight;
+    app.innerHTML =
+      (showSpotlight ? '<section class="spotlight" id="spotlight" hidden></section>' : '') +
+      '<div id="continue-slot">' + continueRowHTML() + '</div>' +
+      '<div id="catalogs">' + skeletonRow() + '</div>';
+    var continueSlot = document.getElementById('continue-slot');
+    function refreshContinue() {
+      if (!continueSlot) return;
+      continueSlot.innerHTML = continueRowHTML();
+      bindContinueCards(continueSlot, refreshContinue);
+    }
+    if (continueSlot) bindContinueCards(continueSlot, refreshContinue);
+    var spotlightTimer = null;
+    cleanupView = function () {
+      if (spotlightTimer) { clearInterval(spotlightTimer); spotlightTimer = null; }
+    };
+    function buildSpotlight(metas) {
+      var el = document.getElementById('spotlight');
+      if (!el || seq !== renderSeq) return;
+      var items = (metas || []).filter(function (m) { return m && m.background && m.id; }).slice(0, 5);
+      if (!items.length) return;
+      var index = 0;
+      function renderSpot() {
+        var meta = items[index];
+        var type = meta.type || 'movie';
+        var inLib = isInLibrary(type, meta.id);
+        el.hidden = false;
+        el.innerHTML =
+          '<img class="spotlight-bg" src="' + esc(meta.background) + '" alt="" onerror="this.remove()">' +
+          '<div class="spotlight-shade"></div>' +
+          '<div class="spotlight-inner">' +
+          '<p class="eyebrow">Spotlight</p>' +
+          '<h1 class="spotlight-title">' + esc(meta.name || 'Tanpa judul') + '</h1>' +
+          '<p class="spotlight-meta">' +
+          esc([meta.releaseInfo || meta.year || '', meta.imdbRating ? '★ ' + meta.imdbRating : '',
+            (meta.genres || meta.genre || []).slice(0, 3).join(', ')].filter(Boolean).join(' · ')) +
+          '</p>' +
+          (meta.description ? '<p class="spotlight-desc">' + esc(meta.description) + '</p>' : '') +
+          '<div class="spotlight-actions">' +
+          '<a class="btn btn-primary" href="#/detail/' + encodeURIComponent(type) + '/' +
+          encodeURIComponent(meta.id) + '">Detail</a>' +
+          '<button type="button" class="btn" id="spotlight-library">' +
+          (inLib ? 'Di Pustaka ✓' : '+ Tambah ke Pustaka') + '</button>' +
+          '</div>' +
+          '<div class="spotlight-dots">' + items.map(function (_, i) {
+            return '<button type="button" data-spot="' + i + '" class="' +
+              (i === index ? 'active' : '') + '" aria-label="Spotlight ' + (i + 1) + '"></button>';
+          }).join('') + '</div></div>';
+        var libBtn = document.getElementById('spotlight-library');
+        if (libBtn) {
+          libBtn.addEventListener('click', function () {
+            var added = toggleLibrary(metaSnapshot(meta, type));
+            libBtn.textContent = added ? 'Di Pustaka ✓' : '+ Tambah ke Pustaka';
+            toast(added ? 'Ditambahkan ke Pustaka.' : 'Dihapus dari Pustaka.');
+          });
+        }
+        el.querySelectorAll('[data-spot]').forEach(function (dot) {
+          dot.addEventListener('click', function () {
+            index = Number(dot.getAttribute('data-spot'));
+            renderSpot();
+            restartSpotTimer();
+          });
+        });
+      }
+      function restartSpotTimer() {
+        if (spotlightTimer) clearInterval(spotlightTimer);
+        if (items.length < 2) return;
+        spotlightTimer = setInterval(function () {
+          if (seq !== renderSeq) { clearInterval(spotlightTimer); return; }
+          index = (index + 1) % items.length;
+          renderSpot();
+        }, 8000);
+      }
+      renderSpot();
+      restartSpotTimer();
+    }
 
     await ensureManifests();
     if (seq !== renderSeq) return;
@@ -509,6 +1159,16 @@
     }
 
     container.innerHTML = cats.map(catalogSectionHTML).join('');
+    container.querySelectorAll('[data-see-all]').forEach(function (link) {
+      link.addEventListener('click', function () {
+        discoverState.type = link.getAttribute('data-see-all-type') || 'movie';
+        discoverState.catalogKey = link.getAttribute('data-see-all');
+        discoverState.genre = '';
+        discoverState.loaded = false;
+        discoverState.metas = [];
+      });
+    });
+    var spotlightBuilt = false;
     var pending = cats.length;
     var visible = cats.length;
     function catalogSettled(wasVisible) {
@@ -528,6 +1188,10 @@
       var url = baseOf(entry.addon.manifestUrl) + '/catalog/' + cat.type + '/' + cat.id + '.json';
       fetchJSON(url).then(function (data) {
         if (seq !== renderSeq) return;
+        if (showSpotlight && !spotlightBuilt && data && data.metas && data.metas.length) {
+          spotlightBuilt = true;
+          buildSpotlight(data.metas);
+        }
         catalogSettled(fillCatalogSection(sectionEl, entry, data && data.metas));
       }).catch(function () {
         if (seq !== renderSeq) return;
@@ -555,6 +1219,55 @@
     if (!query.trim()) {
       document.getElementById('search-results').innerHTML =
         '<p class="inline-note">Ketik judul film atau series di kotak pencarian di atas.</p>';
+      return;
+    }
+
+    var trimmedQuery = query.trim();
+    var isHttpUrl = /^https?:\/\/\S+$/i.test(trimmedQuery);
+    var isManifestUrl = isHttpUrl && /\.json(\?|#|$)/i.test(trimmedQuery);
+    var isVideoUrl = isHttpUrl && /\.(mp4|m3u8|webm|mov)(\?|#|$)/i.test(trimmedQuery);
+    if (isManifestUrl || isVideoUrl) {
+      var offerEl = document.getElementById('search-results');
+      offerEl.innerHTML =
+        '<div class="empty-state"><h2>' +
+        (isManifestUrl ? 'Ini tautan manifest add-on' : 'Ini tautan video langsung') + '</h2>' +
+        '<p class="addon-url">' + esc(trimmedQuery) + '</p>' +
+        (isManifestUrl
+          ? '<button type="button" class="btn btn-primary" id="search-install-addon">Pasang add-on ini</button>'
+          : '<button type="button" class="btn btn-primary" id="search-play-url">Putar sekarang</button>') +
+        '<p class="form-status" id="search-offer-status" role="status" aria-live="polite"></p></div>';
+      var installBtn = document.getElementById('search-install-addon');
+      if (installBtn) {
+        installBtn.addEventListener('click', async function () {
+          installBtn.disabled = true;
+          installBtn.textContent = 'Memasang…';
+          var result = await installAddonFromUrl(trimmedQuery);
+          var statusEl = document.getElementById('search-offer-status');
+          if (statusEl) {
+            statusEl.textContent = result.message;
+            statusEl.className = 'form-status ' + (result.ok ? 'ok' : 'error');
+          }
+          if (result.ok) toast(result.message);
+          installBtn.disabled = false;
+          installBtn.textContent = 'Pasang add-on ini';
+        });
+      }
+      var playBtn = document.getElementById('search-play-url');
+      if (playBtn) {
+        playBtn.addEventListener('click', function () {
+          playerState = {
+            stream: { url: trimmedQuery, name: 'Tautan langsung' },
+            type: 'movie',
+            videoId: '',
+            contextTitle: 'Tautan langsung',
+            meta: null,
+            episode: null,
+            resumeAt: 0,
+            backHash: '#/'
+          };
+          location.hash = '#/player';
+        });
+      }
       return;
     }
 
@@ -854,6 +1567,38 @@
     return d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
   }
 
+
+  function findTrailerUrl(meta) {
+    if (!meta) return '';
+    var trailers = meta.trailers || meta.trailerStreams || [];
+    if (Array.isArray(trailers)) {
+      for (var i = 0; i < trailers.length; i++) {
+        var t = trailers[i];
+        if (!t) continue;
+        var source = t.source || t.ytId || t.youtubeId || '';
+        if (source && /^[A-Za-z0-9_-]{6,}$/.test(source)) {
+          return 'https://www.youtube.com/watch?v=' + source;
+        }
+        if (t.url && /youtube\.com|youtu\.be/.test(t.url)) return t.url;
+      }
+    }
+    if (Array.isArray(meta.links)) {
+      for (var j = 0; j < meta.links.length; j++) {
+        var link = meta.links[j];
+        if (link && link.url && /youtube\.com\/watch|youtu\.be\//.test(link.url)) return link.url;
+      }
+    }
+    return '';
+  }
+
+  function creditLinks(names) {
+    var list = Array.isArray(names) ? names : (names ? [names] : []);
+    return list.map(function (name) {
+      return '<a class="credit-link" href="#/search/' + encodeURIComponent(name) + '">' +
+        esc(name) + '</a>';
+    }).join(', ');
+  }
+
   async function viewDetail(type, id) {
     var seq = ++renderSeq;
     setActiveNav('home');
@@ -890,9 +1635,11 @@
     }
 
     var genres = meta.genres || meta.genre || [];
-    var cast = Array.isArray(meta.cast) ? meta.cast.join(', ') : (meta.cast || '');
-    var director = Array.isArray(meta.director) ? meta.director.join(', ') : (meta.director || '');
+    var cast = meta.cast || [];
+    var director = meta.director || [];
     var year = meta.releaseInfo || meta.year || '';
+    var snapshot = metaSnapshot(meta, type);
+    var trailerUrl = findTrailerUrl(meta);
 
     var heroHTML =
       '<section class="detail-hero">' +
@@ -911,14 +1658,34 @@
       (genres.length ? '<div class="chip-row">' + genres.map(function (g) {
         return '<span class="chip">' + esc(g) + '</span>';
       }).join('') + '</div>' : '') +
+      '<div class="detail-actions">' +
+      (trailerUrl
+        ? '<a class="btn" href="' + esc(trailerUrl) + '" target="_blank" rel="noopener noreferrer">' +
+          '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>Trailer</a>'
+        : '') +
+      '<button type="button" class="btn" id="detail-library"></button>' +
+      '<button type="button" class="btn" id="detail-watched"></button>' +
+      '<button type="button" class="btn" id="detail-share">' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 10.6 6.8-4.2M8.6 13.4l6.8 4.2"/></svg>' +
+      'Bagikan</button>' +
+      '</div>' +
       '</div></div></section>';
 
     var aboutHTML = '';
-    if (meta.description || director || cast) {
+    var hasDirector = Array.isArray(director) ? director.length : !!director;
+    var hasCast = Array.isArray(cast) ? cast.length : !!cast;
+    if (meta.description || hasDirector || hasCast) {
+      var longDesc = meta.description && meta.description.length > 320;
       aboutHTML = '<section class="about-panel"><h2 class="section-title">Sinopsis</h2>' +
-        (meta.description ? '<p class="detail-desc">' + esc(meta.description) + '</p>' : '') +
-        (director ? '<p class="detail-credits"><strong>Sutradara:</strong> ' + esc(director) + '</p>' : '') +
-        (cast ? '<p class="detail-credits"><strong>Pemeran:</strong> ' + esc(cast) + '</p>' : '') +
+        (meta.description
+          ? '<p class="detail-desc' + (longDesc ? ' clamped' : '') + '" id="detail-desc">' +
+            esc(meta.description) + '</p>' +
+            (longDesc
+              ? '<button type="button" class="desc-toggle" id="desc-toggle">Lihat Selengkapnya</button>'
+              : '')
+          : '') +
+        (hasDirector ? '<p class="detail-credits"><strong>Sutradara:</strong> ' + creditLinks(director) + '</p>' : '') +
+        (hasCast ? '<p class="detail-credits"><strong>Pemeran:</strong> ' + creditLinks(cast) + '</p>' : '') +
         '</section>';
     }
 
@@ -932,10 +1699,69 @@
       '<aside class="stream-panel"><h2 class="section-title">Stream</h2><div id="streams"></div></aside>' +
       '</div>';
 
+    function refreshDetailButtons() {
+      var libBtn = document.getElementById('detail-library');
+      var watchedBtn = document.getElementById('detail-watched');
+      if (libBtn) {
+        libBtn.innerHTML = isInLibrary(type, id)
+          ? '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.5L5 21V4a1 1 0 0 1 1-1z"/></svg>Di Pustaka'
+          : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.5L5 21V4a1 1 0 0 1 1-1z"/></svg>Tambah ke Pustaka';
+        libBtn.classList.toggle('btn-primary', isInLibrary(type, id));
+      }
+      if (watchedBtn) {
+        watchedBtn.innerHTML = isWatched(id)
+          ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Sudah Ditonton'
+          : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>Tandai Sudah Ditonton';
+        watchedBtn.classList.toggle('btn-primary', isWatched(id));
+      }
+    }
+    var libBtnEl = document.getElementById('detail-library');
+    if (libBtnEl) {
+      libBtnEl.addEventListener('click', function () {
+        var added = toggleLibrary(snapshot);
+        refreshDetailButtons();
+        toast(added ? 'Ditambahkan ke Pustaka.' : 'Dihapus dari Pustaka.');
+      });
+    }
+    var watchedBtnEl = document.getElementById('detail-watched');
+    if (watchedBtnEl) {
+      watchedBtnEl.addEventListener('click', function () {
+        var nowWatched = !isWatched(id);
+        setWatched({ id: id, type: type, videoId: id }, nowWatched);
+        refreshDetailButtons();
+        toast(nowWatched ? 'Ditandai sudah ditonton.' : 'Tanda ditonton dihapus.');
+      });
+    }
+    var shareBtn = document.getElementById('detail-share');
+    if (shareBtn) {
+      shareBtn.addEventListener('click', async function () {
+        var url = location.href;
+        try {
+          await navigator.clipboard.writeText(url);
+          toast('Tautan halaman ini disalin.');
+        } catch (e) {
+          window.prompt('Salin tautan ini:', url);
+        }
+      });
+    }
+    var descToggle = document.getElementById('desc-toggle');
+    if (descToggle) {
+      descToggle.addEventListener('click', function () {
+        var descEl = document.getElementById('detail-desc');
+        var clamped = descEl.classList.toggle('clamped');
+        descToggle.textContent = clamped ? 'Lihat Selengkapnya' : 'Tutup';
+      });
+    }
+    refreshDetailButtons();
+
     if (isSeries) {
       renderEpisodes(meta, type, seq);
     } else {
-      loadStreams(type, id, meta.name || 'Tanpa judul', seq);
+      loadStreams(type, id, {
+        title: meta.name || 'Tanpa judul',
+        meta: Object.assign({}, snapshot, { videos: meta.videos || [] }),
+        episode: null
+      }, seq);
     }
   }
 
@@ -969,28 +1795,68 @@
       });
       listEl.innerHTML = episodes.map(function (v) {
         var date = formatDate(v.released);
-        return '<button type="button" class="episode-item" data-episode-id="' + esc(v.id) + '">' +
-          '<span class="episode-number">' + esc(v.episode != null ? v.episode : '–') + '</span>' +
+        var watched = isWatched(v.id);
+        return '<div class="episode-item" data-episode-id="' + esc(v.id) + '">' +
+          '<button type="button" class="episode-main" data-episode-main="' + esc(v.id) + '">' +
+          (v.thumbnail
+            ? '<span class="episode-thumb"><img src="' + esc(v.thumbnail) +
+              '" alt="" loading="lazy" onerror="this.remove()"></span>'
+            : '<span class="episode-number">' + esc(v.episode != null ? v.episode : '–') + '</span>') +
           '<span class="episode-body">' +
-          '<span class="episode-title">' + esc(v.title || v.name || 'Episode ' + (v.episode || '')) + '</span>' +
+          '<span class="episode-title">' +
+          esc(episodeLabel(v.season, v.episode) + ' · ' + (v.title || v.name || 'Episode ' + (v.episode || ''))) +
+          (watched ? ' <span class="watched-badge">✓ Ditonton</span>' : '') + '</span>' +
           '<span class="episode-sub">' +
-          esc([date, v.overview || ''].filter(Boolean).join(' · ')) +
-          '</span></span></button>';
+          esc([date, v.overview || v.description || ''].filter(Boolean).join(' · ')) +
+          '</span></span></button>' +
+          '<button type="button" class="episode-watched' + (watched ? ' active' : '') +
+          '" data-episode-watched="' + esc(v.id) + '" title="' +
+          (watched ? 'Hapus tanda ditonton' : 'Tandai sudah ditonton') +
+          '" aria-label="' + (watched ? 'Hapus tanda ditonton' : 'Tandai sudah ditonton') + '">' +
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>' +
+          '</button></div>';
       }).join('');
-      listEl.querySelectorAll('.episode-item').forEach(function (btn) {
+      listEl.querySelectorAll('[data-episode-main]').forEach(function (btn) {
         btn.addEventListener('click', function () {
-          selectEpisode(btn, meta, type, seq);
+          selectEpisode(btn.closest('.episode-item'), meta, type, seq);
+        });
+      });
+      listEl.querySelectorAll('[data-episode-watched]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var episodeId = btn.getAttribute('data-episode-watched');
+          var video = meta.videos.filter(function (v) { return v.id === episodeId; })[0] || {};
+          var nowWatched = !isWatched(episodeId);
+          setWatched({
+            id: meta.id, type: type, videoId: episodeId,
+            season: video.season, episode: video.episode
+          }, nowWatched);
+          selectSeason(season);
+          var activeItem = listEl.querySelector('.episode-item.active');
+          if (!activeItem) {
+            var item = listEl.querySelector('[data-episode-id="' + CSS.escape(episodeId) + '"]');
+            if (item) item.classList.add('active');
+          }
+          toast(nowWatched ? 'Episode ditandai sudah ditonton.' : 'Tanda ditonton episode dihapus.');
         });
       });
     }
 
-    function selectEpisode(btn, metaRef, typeRef, seqRef) {
+    function selectEpisode(item, metaRef, typeRef, seqRef) {
       listEl.querySelectorAll('.episode-item').forEach(function (b) {
-        b.classList.toggle('active', b === btn);
+        b.classList.toggle('active', b === item);
       });
-      var episodeId = btn.getAttribute('data-episode-id');
-      var label = btn.querySelector('.episode-title').textContent;
-      loadStreams(typeRef, episodeId, (metaRef.name || '') + ' — ' + label, seqRef);
+      var episodeId = item.getAttribute('data-episode-id');
+      var video = metaRef.videos.filter(function (v) { return v.id === episodeId; })[0] || {};
+      var label = episodeLabel(video.season, video.episode) +
+        (video.title || video.name ? ' · ' + (video.title || video.name) : '');
+      loadStreams(typeRef, episodeId, {
+        title: (metaRef.name || '') + ' — ' + label,
+        meta: Object.assign({}, metaSnapshot(metaRef, typeRef), { videos: metaRef.videos || [] }),
+        episode: {
+          id: episodeId, season: video.season, episode: video.episode,
+          title: video.title || video.name || ''
+        }
+      }, seqRef);
       var streamsEl = document.getElementById('streams');
       if (streamsEl && window.innerWidth < 1100) {
         streamsEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1006,19 +1872,15 @@
     var firstSeason = seasonKeys.filter(function (s) { return s !== 0; })[0];
     if (firstSeason == null) firstSeason = seasonKeys[0];
     selectSeason(firstSeason);
-    var firstBtn = listEl.querySelector('.episode-item');
-    if (firstBtn) {
-      firstBtn.classList.add('active');
-      loadStreams(type, firstBtn.getAttribute('data-episode-id'),
-        (meta.name || '') + ' — ' + firstBtn.querySelector('.episode-title').textContent, seq);
-    }
+    var firstItem = listEl.querySelector('.episode-item');
+    if (firstItem) selectEpisode(firstItem, meta, type, seq);
   }
 
   /* ---------------- Stream ---------------- */
 
   var streamsSeq = 0;
 
-  function loadStreams(type, videoId, contextTitle, viewSeq) {
+  function loadStreams(type, videoId, context, viewSeq) {
     var mySeq = ++streamsSeq;
     var container = document.getElementById('streams');
     if (!container) return;
@@ -1055,7 +1917,7 @@
         groupEl.innerHTML =
           '<h3 class="stream-group-head">' + esc(addon.manifest.name) + '</h3>' +
           '<div class="stream-list">' +
-          streams.map(function (s) { return streamItemHTML(s, type, videoId, contextTitle); }).join('') +
+          streams.map(function (s) { return streamItemHTML(s, type, videoId, context, addon.manifestUrl); }).join('') +
           '</div>';
         bindStreamButtons(groupEl);
       }).catch(function () {
@@ -1069,7 +1931,7 @@
     });
   }
 
-  function streamItemHTML(stream, type, videoId, contextTitle) {
+  function streamItemHTML(stream, type, videoId, context, addonUrl) {
     var name = stream.name || 'Stream';
     var title = stream.description || stream.title || '';
     var playIcon = '<span class="stream-play"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></span>';
@@ -1080,7 +1942,12 @@
       var key = 's' + (++streamCounter);
       streamRegistry[key] = {
         stream: stream, type: type, videoId: videoId,
-        contextTitle: contextTitle, backHash: location.hash
+        contextTitle: context && context.title,
+        meta: context && context.meta,
+        episode: context && context.episode,
+        resumeAt: 0,
+        addonUrl: addonUrl || '',
+        backHash: location.hash
       };
       return '<button type="button" class="stream-item" data-stream-key="' + key + '">' +
         playIcon + body + '</span></button>';
@@ -1149,12 +2016,67 @@
     return LANG_NAMES[code] || code.toUpperCase();
   }
 
-  function srtToVtt(text) {
+  function srtToVtt(text, linePercent) {
     var t = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-    if (/^\s*WEBVTT/.test(t)) return t;
-    t = t.replace(/(\d{1,2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2');
-    t = t.replace(/(^|\n)(\d{2}:\d{2}),(\d{3})/g, '$1$2.$3');
-    return 'WEBVTT\n\n' + t.trim() + '\n';
+    var out;
+    if (/^\s*WEBVTT/.test(t)) {
+      out = t;
+    } else {
+      t = t.replace(/(\d{1,2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2');
+      t = t.replace(/(^|\n)(\d{2}:\d{2}),(\d{3})/g, '$1$2.$3');
+      out = 'WEBVTT\n\n' + t.trim() + '\n';
+    }
+    if (linePercent != null && isFinite(linePercent)) {
+      var line = Math.max(0, Math.min(100, Math.round(linePercent)));
+      out = out.replace(
+        /^(\d{2}:\d{2}:\d{2}\.\d{3} --> \d{2}:\d{2}:\d{2}\.\d{3})(.*)$/gm,
+        function (match, timing, rest) {
+          return /\bline:/.test(rest) ? match : timing + rest + ' line:' + line + '%';
+        }
+      );
+    }
+    return out;
+  }
+
+  function applySubtitleStyle() {
+    var cfg = settings();
+    var styleEl = document.getElementById('joyplay-cue-style');
+    if (!styleEl) {
+      styleEl = document.createElement('style');
+      styleEl.id = 'joyplay-cue-style';
+      document.head.appendChild(styleEl);
+    }
+    var bg = cfg.subtitleBackgroundTransparent
+      ? 'transparent'
+      : hexToRgba(cfg.subtitleBackground, 0.75);
+    styleEl.textContent =
+      '.video-wrap video::cue {' +
+      'font-size:' + (1.05 * (Number(cfg.subtitleSize) || 100) / 100) + 'em;' +
+      'color:' + cfg.subtitleColor + ';' +
+      'background:' + bg + ';' +
+      'font-weight:' + (cfg.subtitleBold ? '700' : '400') + ';' +
+      'font-family:var(--font-ui);' +
+      'text-shadow:0 1px 3px rgba(0,0,0,0.9);' +
+      '}';
+  }
+
+  function hexToRgba(hex, alpha) {
+    var m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ''));
+    if (!m) return 'rgba(0,0,0,' + alpha + ')';
+    var n = parseInt(m[1], 16);
+    return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + alpha + ')';
+  }
+
+  function nextEpisodeOf(player) {
+    if (!player || player.type !== 'series' || !player.meta ||
+        !Array.isArray(player.meta.videos)) return null;
+    var videos = player.meta.videos.slice().sort(function (a, b) {
+      return (a.season || 0) - (b.season || 0) || (a.episode || 0) - (b.episode || 0);
+    });
+    for (var i = 0; i < videos.length; i++) {
+      if (videos[i].id === player.videoId) return videos[i + 1] || null;
+    }
+    return null;
   }
 
   function viewPlayer() {
@@ -1166,6 +2088,8 @@
     }
     var stream = playerState.stream;
     var backHash = playerState.backHash || '#/';
+    var cfg = settings();
+    var nextVideo = nextEpisodeOf(playerState);
 
     app.innerHTML =
       '<div class="player-shell">' +
@@ -1176,32 +2100,99 @@
       '<div class="player-heading"><h1 class="player-title">' + esc(playerState.contextTitle || 'Memutar') + '</h1>' +
       '<p class="player-stream-name">' + esc(stream.name || 'Stream') + '</p></div>' +
       '</div>' +
-      '<div class="video-wrap">' +
-      '<video id="video" controls playsinline></video>' +
+      '<div class="video-wrap" id="video-wrap">' +
+      '<video id="video" playsinline></video>' +
       '<div class="video-overlay" id="video-loading"><div><div class="spinner"></div>' +
       '<p style="margin-top:16px">Memuat stream…</p></div></div>' +
       '<div class="video-overlay" id="video-error" hidden><div>' +
       '<h2>Video tidak bisa diputar</h2><p id="video-error-text"></p>' +
       '<button type="button" class="btn btn-primary" id="video-error-back">Pilih stream lain</button>' +
       '</div></div>' +
+      '<div class="next-popup" id="next-popup" hidden>' +
+      '<p class="next-popup-label">Episode berikutnya</p>' +
+      '<p class="next-popup-title" id="next-popup-title"></p>' +
+      '<p class="next-popup-count" id="next-popup-count"></p>' +
+      '<div class="next-popup-actions">' +
+      '<button type="button" class="btn" id="next-cancel">Batal</button>' +
+      '<button type="button" class="btn btn-primary" id="next-play-now">Putar Sekarang</button>' +
+      '</div></div>' +
+      '<div class="player-controls" id="player-controls">' +
+      '<div class="seek-row">' +
+      '<span class="time-label" id="time-current">0:00</span>' +
+      '<input type="range" id="seek-bar" class="seek-bar" min="0" max="1000" value="0" step="1" aria-label="Posisi video">' +
+      '<span class="time-label" id="time-duration">0:00</span>' +
       '</div>' +
-      '<div class="player-bar">' +
-      '<svg class="subtitle-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M6 12h4M13 12h5M6 15.5h7M16 15.5h2"/></svg>' +
-      '<label for="subtitle-select">Subtitle</label>' +
+      '<div class="controls-row">' +
+      '<button type="button" class="control-btn" id="btn-play" aria-label="Putar / jeda">' +
+      '<svg id="icon-play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>' +
+      '<svg id="icon-pause" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" hidden><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>' +
+      '</button>' +
+      '<button type="button" class="control-btn" id="btn-mute" aria-label="Suara">' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.4 5.6a9 9 0 0 1 0 12.8"/></svg>' +
+      '</button>' +
+      '<input type="range" id="volume-bar" class="volume-bar" min="0" max="1" step="0.05" value="1" aria-label="Volume">' +
+      '<span class="controls-spacer"></span>' +
+      '<label class="control-label" for="speed-select">Kecepatan</label>' +
+      '<select id="speed-select" class="control-select" aria-label="Kecepatan putar">' +
+      [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map(function (rate) {
+        return '<option value="' + rate + '"' + (rate === 1 ? ' selected' : '') + '>' + rate + 'x</option>';
+      }).join('') +
+      '</select>' +
+      '<label class="control-label" id="audio-label" for="audio-select" hidden>Audio</label>' +
+      '<select id="audio-select" class="control-select" aria-label="Trek audio" hidden></select>' +
+      '<button type="button" class="control-btn control-btn-text" id="btn-subtitle" aria-label="Subtitle" aria-expanded="false">' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M6 12h4M13 12h5M6 15.5h7M16 15.5h2"/></svg>' +
+      '<span>Subtitle</span></button>' +
+      (nextVideo
+        ? '<button type="button" class="control-btn control-btn-text" id="btn-next" aria-label="Episode berikutnya">' +
+          '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5v14l8-7zM16 5h2.5v14H16z"/></svg>' +
+          '<span>Berikutnya</span></button>'
+        : '') +
+      '<button type="button" class="control-btn" id="btn-fullscreen" aria-label="Layar penuh">' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>' +
+      '</button>' +
+      '</div>' +
+      '<div class="subtitle-panel" id="subtitle-panel" hidden>' +
+      '<label for="subtitle-select">Bahasa subtitle</label>' +
       '<select id="subtitle-select" class="text-input" disabled>' +
       '<option value="">Memuat daftar subtitle…</option></select>' +
+      '<label for="subtitle-size">Ukuran <span id="subtitle-size-value">' + esc(cfg.subtitleSize) + '%</span></label>' +
+      '<input type="range" id="subtitle-size" min="50" max="200" step="5" value="' + esc(cfg.subtitleSize) + '">' +
+      '<label for="subtitle-position">Posisi dari bawah <span id="subtitle-position-value">' + esc(cfg.subtitlePosition) + '%</span></label>' +
+      '<input type="range" id="subtitle-position" min="0" max="40" step="1" value="' + esc(cfg.subtitlePosition) + '">' +
       '<span class="player-status" id="subtitle-status"></span>' +
-      '</div></div>';
+      '</div>' +
+      '</div></div></div>';
 
+    var wrap = document.getElementById('video-wrap');
     var video = document.getElementById('video');
     var loadingEl = document.getElementById('video-loading');
     var errorEl = document.getElementById('video-error');
     var errorText = document.getElementById('video-error-text');
+    var controlsEl = document.getElementById('player-controls');
+    var seekBar = document.getElementById('seek-bar');
+    var timeCurrent = document.getElementById('time-current');
+    var timeDuration = document.getElementById('time-duration');
+    var playBtn = document.getElementById('btn-play');
+    var iconPlay = document.getElementById('icon-play');
+    var iconPause = document.getElementById('icon-pause');
+    var muteBtn = document.getElementById('btn-mute');
+    var volumeBar = document.getElementById('volume-bar');
     var hls = null;
     var subtitleBlobUrl = null;
     var failed = false;
+    var scrubbing = false;
+    var hideTimer = null;
+    var lastProgressSave = 0;
+    var autoplayCancelled = false;
+    var nextPopupShown = false;
 
-    function goBack() { location.hash = backHash; }
+    applySubtitleStyle();
+
+    function goBack() {
+      saveCurrentProgress(true);
+      location.hash = backHash;
+    }
     document.getElementById('player-back').addEventListener('click', goBack);
     document.getElementById('video-error-back').addEventListener('click', goBack);
 
@@ -1211,9 +2202,255 @@
       loadingEl.hidden = true;
       errorText.textContent = message;
       errorEl.hidden = false;
+      controlsEl.classList.add('visible');
     }
 
-    video.addEventListener('playing', function () { loadingEl.hidden = true; });
+    function progressEntry() {
+      if (!playerState.meta || !playerState.videoId) return null;
+      return {
+        id: playerState.meta.id,
+        type: playerState.type,
+        videoId: playerState.videoId,
+        season: playerState.episode ? playerState.episode.season : null,
+        episode: playerState.episode ? playerState.episode.episode : null,
+        episodeTitle: playerState.episode ? playerState.episode.title : '',
+        name: playerState.meta.name,
+        poster: playerState.meta.poster || '',
+        background: playerState.meta.background || '',
+        position: Math.floor(video.currentTime || 0),
+        duration: Math.floor(video.duration || 0),
+        addonUrl: playerState.addonUrl || '',
+        updatedAt: Date.now()
+      };
+    }
+
+    function saveCurrentProgress(force) {
+      var now = Date.now();
+      if (!force && now - lastProgressSave < 5000) return;
+      lastProgressSave = now;
+      var entry = progressEntry();
+      if (entry) saveProgress(entry);
+    }
+
+    function syncPlayIcon() {
+      var playing = !video.paused && !video.ended;
+      iconPlay.hidden = playing;
+      iconPause.hidden = !playing;
+    }
+
+    function showControls() {
+      controlsEl.classList.add('visible');
+      clearTimeout(hideTimer);
+      if (!video.paused && !video.ended) {
+        hideTimer = setTimeout(function () {
+          if (!video.paused && !video.ended) controlsEl.classList.remove('visible');
+        }, 3000);
+      }
+    }
+
+    function togglePlay() {
+      if (video.paused || video.ended) {
+        var p = video.play();
+        if (p && p.catch) p.catch(function () { /* abaikan */ });
+      } else {
+        video.pause();
+      }
+    }
+
+    playBtn.addEventListener('click', togglePlay);
+    video.addEventListener('click', togglePlay);
+    video.addEventListener('dblclick', toggleFullscreen);
+    wrap.addEventListener('mousemove', showControls);
+    wrap.addEventListener('touchstart', showControls, { passive: true });
+
+    muteBtn.addEventListener('click', function () {
+      video.muted = !video.muted;
+      volumeBar.value = video.muted ? 0 : (video.volume || 1);
+    });
+    volumeBar.addEventListener('input', function () {
+      video.volume = Number(volumeBar.value);
+      video.muted = video.volume === 0;
+    });
+
+    document.getElementById('speed-select').addEventListener('change', function (event) {
+      video.playbackRate = Number(event.target.value) || 1;
+    });
+
+    function toggleFullscreen() {
+      if (document.fullscreenElement) {
+        document.exitFullscreen().catch(function () { /* abaikan */ });
+      } else if (wrap.requestFullscreen) {
+        wrap.requestFullscreen().catch(function () { /* abaikan */ });
+      }
+    }
+    document.getElementById('btn-fullscreen').addEventListener('click', toggleFullscreen);
+
+    var subtitleBtn = document.getElementById('btn-subtitle');
+    var subtitlePanel = document.getElementById('subtitle-panel');
+    subtitleBtn.addEventListener('click', function () {
+      subtitlePanel.hidden = !subtitlePanel.hidden;
+      subtitleBtn.setAttribute('aria-expanded', String(!subtitlePanel.hidden));
+      showControls();
+    });
+
+    function seekBy(seconds) {
+      if (!isFinite(video.duration)) return;
+      video.currentTime = Math.min(
+        Math.max(0, video.currentTime + seconds),
+        Math.max(0, video.duration - 0.25)
+      );
+      showControls();
+    }
+
+    function onKeydown(event) {
+      var target = event.target;
+      var tag = target && target.tagName;
+      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+      var currentCfg = settings();
+      if (event.code === 'Space' || event.key === 'k') {
+        event.preventDefault();
+        togglePlay();
+      } else if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        seekBy(event.shiftKey ? Number(currentCfg.seekShiftSeconds) || 3 : Number(currentCfg.seekSeconds) || 10);
+      } else if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        seekBy(-(event.shiftKey ? Number(currentCfg.seekShiftSeconds) || 3 : Number(currentCfg.seekSeconds) || 10));
+      } else if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        video.volume = Math.min(1, video.volume + 0.1);
+        video.muted = false;
+        volumeBar.value = video.volume;
+      } else if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        video.volume = Math.max(0, video.volume - 0.1);
+        volumeBar.value = video.volume;
+      } else if (event.key === 'f' || event.key === 'F') {
+        toggleFullscreen();
+      } else if (event.key === 'm' || event.key === 'M') {
+        video.muted = !video.muted;
+        volumeBar.value = video.muted ? 0 : (video.volume || 1);
+      }
+      showControls();
+    }
+    document.addEventListener('keydown', onKeydown);
+
+    seekBar.addEventListener('input', function () {
+      scrubbing = true;
+      if (isFinite(video.duration) && video.duration > 0) {
+        timeCurrent.textContent = formatClock(Number(seekBar.value) / 1000 * video.duration);
+      }
+    });
+    seekBar.addEventListener('change', function () {
+      if (isFinite(video.duration) && video.duration > 0) {
+        video.currentTime = Number(seekBar.value) / 1000 * video.duration;
+      }
+      scrubbing = false;
+      saveCurrentProgress(true);
+    });
+
+    function updateSeekUI() {
+      var duration = video.duration;
+      if (!isFinite(duration) || duration <= 0) return;
+      timeDuration.textContent = formatClock(duration);
+      if (!scrubbing) {
+        timeCurrent.textContent = formatClock(video.currentTime);
+        seekBar.value = Math.round(video.currentTime / duration * 1000);
+      }
+      var buffered = 0;
+      try {
+        if (video.buffered.length) {
+          buffered = video.buffered.end(video.buffered.length - 1) / duration * 100;
+        }
+      } catch (e) { /* abaikan */ }
+      var played = video.currentTime / duration * 100;
+      seekBar.style.background =
+        'linear-gradient(to right, var(--accent) 0%, var(--accent) ' + played + '%, ' +
+        'rgba(240,238,233,0.55) ' + played + '%, rgba(240,238,233,0.55) ' + buffered + '%, ' +
+        'rgba(240,238,233,0.22) ' + buffered + '%, rgba(240,238,233,0.22) 100%)';
+    }
+
+    async function playNextEpisode() {
+      if (!nextVideo) return;
+      saveCurrentProgress(true);
+      var label = episodeLabel(nextVideo.season, nextVideo.episode) +
+        (nextVideo.title || nextVideo.name ? ' · ' + (nextVideo.title || nextVideo.name) : '');
+      var ok = await startPlayback({
+        type: playerState.type,
+        videoId: nextVideo.id,
+        title: (playerState.meta ? playerState.meta.name : '') + ' — ' + label,
+        meta: playerState.meta,
+        episode: {
+          id: nextVideo.id, season: nextVideo.season, episode: nextVideo.episode,
+          title: nextVideo.title || nextVideo.name || ''
+        },
+        resumeAt: 0,
+        preferAddonUrl: playerState.addonUrl || '',
+        backHash: backHash
+      });
+      if (!ok) toast('Stream episode berikutnya tidak ditemukan.');
+    }
+
+    var nextBtn = document.getElementById('btn-next');
+    if (nextBtn) nextBtn.addEventListener('click', playNextEpisode);
+
+    var nextPopup = document.getElementById('next-popup');
+    if (nextVideo) {
+      document.getElementById('next-popup-title').textContent =
+        episodeLabel(nextVideo.season, nextVideo.episode) +
+        (nextVideo.title || nextVideo.name ? ' · ' + (nextVideo.title || nextVideo.name) : '');
+      document.getElementById('next-cancel').addEventListener('click', function () {
+        autoplayCancelled = true;
+        nextPopup.hidden = true;
+      });
+      document.getElementById('next-play-now').addEventListener('click', playNextEpisode);
+    }
+
+    video.addEventListener('loadedmetadata', function () {
+      updateSeekUI();
+      if (playerState.resumeAt && playerState.resumeAt > 0 &&
+          isFinite(video.duration) && playerState.resumeAt < video.duration - 10) {
+        video.currentTime = playerState.resumeAt;
+        toast('Melanjutkan dari ' + formatClock(playerState.resumeAt) + '.');
+      }
+      populateAudioTracks();
+    });
+    video.addEventListener('timeupdate', function () {
+      updateSeekUI();
+      saveCurrentProgress(false);
+      var currentCfg = settings();
+      if (nextVideo && currentCfg.autoplayNext && !autoplayCancelled &&
+          isFinite(video.duration) && video.duration > 0) {
+        var remaining = video.duration - video.currentTime;
+        var popupSeconds = Number(currentCfg.autoplayPopupSeconds) || 0;
+        if (remaining <= Math.max(popupSeconds, 0) && remaining > 0) {
+          if (!nextPopupShown) {
+            nextPopupShown = true;
+            nextPopup.hidden = false;
+          }
+          document.getElementById('next-popup-count').textContent =
+            'Memutar dalam ' + Math.ceil(remaining) + ' detik…';
+        }
+      }
+    });
+    video.addEventListener('progress', updateSeekUI);
+    video.addEventListener('play', function () { syncPlayIcon(); showControls(); });
+    video.addEventListener('pause', function () {
+      syncPlayIcon();
+      saveCurrentProgress(true);
+      showControls();
+    });
+    video.addEventListener('ended', function () {
+      syncPlayIcon();
+      saveCurrentProgress(true);
+      var currentCfg = settings();
+      if (nextVideo && currentCfg.autoplayNext && !autoplayCancelled) {
+        playNextEpisode();
+      } else {
+        showControls();
+      }
+    });
+    video.addEventListener('playing', function () { loadingEl.hidden = true; syncPlayIcon(); });
     video.addEventListener('canplay', function () { loadingEl.hidden = true; });
     video.addEventListener('error', function () {
       var code = video.error && video.error.code;
@@ -1226,12 +2463,53 @@
       }
     });
 
+    function populateAudioTracks() {
+      var select = document.getElementById('audio-select');
+      var label = document.getElementById('audio-label');
+      if (!select) return;
+      var tracks = [];
+      if (hls && hls.audioTracks && hls.audioTracks.length > 1) {
+        tracks = hls.audioTracks.map(function (track, i) {
+          return {
+            index: i,
+            label: track.name || langLabel(track.lang) || ('Audio ' + (i + 1))
+          };
+        });
+        select.innerHTML = tracks.map(function (t) {
+          return '<option value="' + t.index + '">' + esc(t.label) + '</option>';
+        }).join('');
+        select.value = String(hls.audioTrack >= 0 ? hls.audioTrack : 0);
+        select.hidden = false;
+        if (label) label.hidden = false;
+        select.onchange = function () { hls.audioTrack = Number(select.value); };
+      } else if (video.audioTracks && video.audioTracks.length > 1) {
+        tracks = Array.prototype.slice.call(video.audioTracks).map(function (track, i) {
+          return {
+            index: i,
+            label: track.label || langLabel(track.language) || ('Audio ' + (i + 1))
+          };
+        });
+        select.innerHTML = tracks.map(function (t) {
+          return '<option value="' + t.index + '">' + esc(t.label) + '</option>';
+        }).join('');
+        select.hidden = false;
+        if (label) label.hidden = false;
+        select.onchange = function () {
+          Array.prototype.slice.call(video.audioTracks).forEach(function (track, i) {
+            track.enabled = i === Number(select.value);
+          });
+        };
+      }
+    }
+
     var url = stream.url;
     var isHls = /\.m3u8(\?|#|$)/i.test(url);
     if (isHls && window.Hls && window.Hls.isSupported()) {
       hls = new window.Hls();
       hls.loadSource(url);
       hls.attachMedia(video);
+      hls.on(window.Hls.Events.MANIFEST_PARSED, populateAudioTracks);
+      hls.on(window.Hls.Events.AUDIO_TRACKS_UPDATED, populateAudioTracks);
       hls.on(window.Hls.Events.ERROR, function (event, data) {
         if (!data || !data.fatal) return;
         if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR) {
@@ -1245,8 +2523,13 @@
     }
     var playPromise = video.play();
     if (playPromise && playPromise.catch) playPromise.catch(function () { /* autoplay diblokir, user tekan play */ });
+    syncPlayIcon();
+    showControls();
 
     cleanupView = function () {
+      document.removeEventListener('keydown', onKeydown);
+      clearTimeout(hideTimer);
+      saveCurrentProgress(true);
       if (hls) { try { hls.destroy(); } catch (e) { /* abaikan */ } hls = null; }
       try { video.pause(); video.removeAttribute('src'); video.load(); } catch (e) { /* abaikan */ }
       if (subtitleBlobUrl) { URL.revokeObjectURL(subtitleBlobUrl); subtitleBlobUrl = null; }
@@ -1261,7 +2544,49 @@
   async function loadSubtitleOptions(seq, video, onBlobUrl) {
     var select = document.getElementById('subtitle-select');
     var status = document.getElementById('subtitle-status');
+    var sizeInput = document.getElementById('subtitle-size');
+    var sizeValue = document.getElementById('subtitle-size-value');
+    var positionInput = document.getElementById('subtitle-position');
+    var positionValue = document.getElementById('subtitle-position-value');
     if (!select) return;
+
+    var rawSubText = '';
+    var rawSubLang = '';
+
+    function attachSubtitle(text, lang) {
+      Array.prototype.slice.call(video.querySelectorAll('track')).forEach(function (t) { t.remove(); });
+      var cfg = settings();
+      var linePercent = Math.max(0, Math.min(100, 100 - (Number(cfg.subtitlePosition) || 0)));
+      var blob = new Blob([srtToVtt(text, linePercent)], { type: 'text/vtt' });
+      var blobUrl = URL.createObjectURL(blob);
+      onBlobUrl(blobUrl);
+      var track = document.createElement('track');
+      track.kind = 'subtitles';
+      track.label = langLabel(lang);
+      track.srclang = lang || 'id';
+      track.src = blobUrl;
+      track.default = true;
+      video.appendChild(track);
+      if (video.textTracks && video.textTracks.length) {
+        video.textTracks[video.textTracks.length - 1].mode = 'showing';
+      }
+      applySubtitleStyle();
+    }
+
+    if (sizeInput) {
+      sizeInput.addEventListener('input', function () {
+        if (sizeValue) sizeValue.textContent = sizeInput.value + '%';
+        updateSettings({ subtitleSize: Number(sizeInput.value) });
+        applySubtitleStyle();
+      });
+    }
+    if (positionInput) {
+      positionInput.addEventListener('input', function () {
+        if (positionValue) positionValue.textContent = positionInput.value + '%';
+        updateSettings({ subtitlePosition: Number(positionInput.value) });
+        if (rawSubText) attachSubtitle(rawSubText, rawSubLang);
+      });
+    }
 
     await ensureManifests();
     if (seq !== renderSeq) return;
@@ -1270,7 +2595,7 @@
     var videoId = playerState.videoId;
     var providers = addons.filter(function (a) { return supports(a, 'subtitles', type, videoId); });
 
-    if (!providers.length) {
+    if (!providers.length || !videoId) {
       select.innerHTML = '<option value="">Tidak ada add-on subtitle</option>';
       status.textContent = 'Pasang add-on subtitle di halaman Add-on untuk menampilkan subtitle.';
       return;
@@ -1299,18 +2624,21 @@
       seen[s.url] = true;
       return true;
     });
-    var rank = function (lang) {
-      if (lang === 'ind' || lang === 'id') return 0;
-      if (lang === 'eng' || lang === 'en') return 1;
-      return 2;
-    };
+
+    var cfg = settings();
+    if (cfg.subtitleOnlyPreferred) {
+      all = all.filter(function (s) { return subtitleRank(s.lang, cfg) <= 1; });
+    }
     all.sort(function (a, b) {
-      return rank(a.lang) - rank(b.lang) || langLabel(a.lang).localeCompare(langLabel(b.lang));
+      return subtitleRank(a.lang, cfg) - subtitleRank(b.lang, cfg) ||
+        langLabel(a.lang).localeCompare(langLabel(b.lang));
     });
 
     if (!all.length) {
       select.innerHTML = '<option value="">Tidak ada subtitle</option>';
-      status.textContent = 'Add-on subtitle tidak menemukan subtitle untuk judul ini.';
+      status.textContent = cfg.subtitleOnlyPreferred
+        ? 'Tidak ada subtitle dalam bahasa pilihanmu untuk judul ini.'
+        : 'Add-on subtitle tidak menemukan subtitle untuk judul ini.';
       return;
     }
 
@@ -1326,8 +2654,10 @@
 
     select.addEventListener('change', async function () {
       var value = select.value;
-      Array.prototype.slice.call(video.querySelectorAll('track')).forEach(function (t) { t.remove(); });
       if (value === '') {
+        Array.prototype.slice.call(video.querySelectorAll('track')).forEach(function (t) { t.remove(); });
+        rawSubText = '';
+        rawSubLang = '';
         status.textContent = 'Subtitle dimatikan.';
         status.classList.remove('error');
         return;
@@ -1339,19 +2669,9 @@
         var text = await fetchText(sub.url);
         if (seq !== renderSeq) return;
         if (!text || !text.trim()) throw new Error('kosong');
-        var blob = new Blob([srtToVtt(text)], { type: 'text/vtt' });
-        var blobUrl = URL.createObjectURL(blob);
-        onBlobUrl(blobUrl);
-        var track = document.createElement('track');
-        track.kind = 'subtitles';
-        track.label = langLabel(sub.lang);
-        track.srclang = sub.lang || 'id';
-        track.src = blobUrl;
-        track.default = true;
-        video.appendChild(track);
-        if (video.textTracks && video.textTracks.length) {
-          video.textTracks[video.textTracks.length - 1].mode = 'showing';
-        }
+        rawSubText = text;
+        rawSubLang = sub.lang;
+        attachSubtitle(text, sub.lang);
         status.textContent = 'Subtitle aktif: ' + langLabel(sub.lang) + '.';
       } catch (e) {
         if (seq !== renderSeq) return;
@@ -1361,16 +2681,36 @@
       }
     });
 
-    // Fokus Indonesia: langsung aktifkan subtitle Indonesia pertama bila ada.
-    var indoIndex = -1;
-    for (var i = 0; i < all.length; i++) {
-      if (rank(all[i].lang) === 0) { indoIndex = i; break; }
-    }
-    if (indoIndex >= 0) {
-      select.value = String(indoIndex);
+    // Otomatis aktifkan bahasa utama (lalu bahasa kedua) sesuai pengaturan.
+    var chosen = chooseSubtitleIndex(all, cfg);
+    if (chosen >= 0) {
+      select.value = String(chosen);
       select.dispatchEvent(new Event('change'));
     } else {
-      status.textContent = all.length + ' subtitle tersedia, belum ada bahasa Indonesia.';
+      status.textContent = all.length + ' subtitle tersedia, belum ada bahasa ' +
+        langLabel(cfg.subtitlePrimary) + '.';
+    }
+  }
+
+  async function installAddonFromUrl(rawUrl) {
+    var url = normalizeManifestUrl(rawUrl);
+    if (!url) return { ok: false, message: 'URL tidak valid. Tempel URL manifest yang benar, misalnya https://contoh-addon.com/manifest.json' };
+    if (addons.some(function (a) { return a.manifestUrl === url; })) {
+      return { ok: false, message: 'Add-on dengan URL ini sudah terpasang.' };
+    }
+    try {
+      var manifest = await fetchJSON(url);
+      if (!validateManifest(manifest)) return { ok: false, message: 'Manifest tidak valid.' };
+      if (addons.some(function (a) { return a.manifest && a.manifest.id === manifest.id; })) {
+        return { ok: false, message: 'Add-on “' + manifest.name + '” sudah terpasang.' };
+      }
+      addons.push({ manifestUrl: url, manifest: manifest });
+      saveAddons();
+      queueAddonSync();
+      updateSidebarCount();
+      return { ok: true, message: 'Add-on “' + manifest.name + '” terpasang.', manifest: manifest };
+    } catch (e) {
+      return { ok: false, message: 'Gagal memasang add-on. Pastikan URL manifest-nya benar dan add-on-nya bisa dijangkau, lalu coba lagi.' };
     }
   }
 
@@ -1418,8 +2758,29 @@
       '<div class="chip-row">' + chips + '</div>' +
       '<p class="addon-url">' + esc(addon.manifestUrl) + '</p>' +
       '</div>' +
+      '<div class="addon-actions">' +
+      (m.behaviorHints && m.behaviorHints.configurable
+        ? '<a class="btn" href="' + esc(baseOf(addon.manifestUrl)) +
+          '/configure" target="_blank" rel="noopener noreferrer">Konfigurasi</a>'
+        : '') +
       '<button type="button" class="btn btn-danger" data-remove-addon="' + index + '">Hapus</button>' +
-      '</article>';
+      '</div></article>';
+  }
+
+  var addonFilter = 'all';
+
+  function addonMatchesFilter(addon) {
+    if (addonFilter === 'all') return true;
+    if (!addon.manifest) return false;
+    var types = {};
+    (addon.manifest.types || []).forEach(function (t) { types[t] = true; });
+    resourcesOf(addon.manifest).forEach(function (r) {
+      (r.types || []).forEach(function (t) { types[t] = true; });
+    });
+    (addon.manifest.catalogs || []).forEach(function (cat) {
+      if (cat.type) types[cat.type] = true;
+    });
+    return !!types[addonFilter];
   }
 
   function renderAddonList() {
@@ -1431,7 +2792,17 @@
         '<p>Tempel URL manifest add-on Stremio di atas untuk memasang add-on pertamamu.</p></div>';
       return;
     }
-    listEl.innerHTML = addons.map(addonItemHTML).join('');
+    var visible = addons
+      .map(function (addon, index) { return { addon: addon, index: index }; })
+      .filter(function (entry) { return addonMatchesFilter(entry.addon); });
+    if (!visible.length) {
+      listEl.innerHTML =
+        '<p class="inline-note">Tidak ada add-on terpasang untuk tipe ini.</p>';
+      return;
+    }
+    listEl.innerHTML = visible.map(function (entry) {
+      return addonItemHTML(entry.addon, entry.index);
+    }).join('');
     listEl.querySelectorAll('[data-remove-addon]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var index = Number(btn.getAttribute('data-remove-addon'));
@@ -1486,8 +2857,24 @@
       '</form>' +
       '<p class="form-status" id="addon-status" role="status" aria-live="polite"></p>' +
       '</section>' +
-      '<h2 class="section-title">Terpasang</h2>' +
+      '<div class="discover-head"><h2 class="section-title" style="margin:0">Terpasang</h2>' +
+      '<div class="segmented" role="tablist" aria-label="Filter tipe add-on">' +
+      [['all', 'Semua'], ['movie', 'Film'], ['series', 'Series']].map(function (pair) {
+        return '<button type="button" data-addon-filter="' + pair[0] + '"' +
+          (addonFilter === pair[0] ? ' class="active"' : '') + '>' + pair[1] + '</button>';
+      }).join('') +
+      '</div></div>' +
       '<div class="addon-list" id="addon-list"></div>';
+
+    app.querySelectorAll('[data-addon-filter]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        addonFilter = btn.getAttribute('data-addon-filter');
+        app.querySelectorAll('[data-addon-filter]').forEach(function (b) {
+          b.classList.toggle('active', b === btn);
+        });
+        renderAddonList();
+      });
+    });
 
     renderAddonList();
     await ensureManifests();
@@ -1501,48 +2888,407 @@
 
     form.addEventListener('submit', async function (event) {
       event.preventDefault();
-      var url = normalizeManifestUrl(input.value);
       status.className = 'form-status';
-      if (!url) {
-        status.textContent = 'URL tidak valid. Tempel URL manifest yang benar, misalnya https://contoh-addon.com/manifest.json';
-        status.classList.add('error');
-        return;
-      }
-      if (addons.some(function (a) { return a.manifestUrl === url; })) {
-        status.textContent = 'Add-on dengan URL ini sudah terpasang.';
-        status.classList.add('error');
-        return;
-      }
       submit.disabled = true;
       submit.textContent = 'Memuat…';
       status.textContent = 'Mengambil manifest add-on…';
       try {
-        var manifest = await fetchJSON(url);
-        if (!validateManifest(manifest)) {
-          throw new Error('Manifest tidak valid.');
+        var result = await installAddonFromUrl(input.value);
+        status.textContent = result.message;
+        status.classList.add(result.ok ? 'ok' : 'error');
+        if (result.ok) {
+          input.value = '';
+          renderAddonList();
+          toast(result.message);
         }
-        if (addons.some(function (a) { return a.manifest && a.manifest.id === manifest.id; })) {
-          status.textContent = 'Add-on “' + manifest.name + '” sudah terpasang.';
-          status.classList.add('error');
-          return;
-        }
-        addons.push({ manifestUrl: url, manifest: manifest });
-        saveAddons();
-        queueAddonSync();
-        renderAddonList();
-        updateSidebarCount();
-        input.value = '';
-        status.textContent = 'Add-on “' + manifest.name + '” terpasang.';
-        status.classList.add('ok');
-        toast('Add-on ' + manifest.name + ' terpasang.');
-      } catch (e) {
-        status.textContent = 'Gagal memasang add-on. Pastikan URL manifest-nya benar dan add-on-nya bisa dijangkau, lalu coba lagi.';
-        status.classList.add('error');
       } finally {
         submit.disabled = false;
         submit.textContent = 'Pasang';
       }
     });
+  }
+
+  /* ---------------- View: Pustaka ---------------- */
+
+  var libraryFilter = 'all';
+
+  function libraryCardHTML(item) {
+    var watched = isWatched(item.id);
+    return '<div class="library-card">' +
+      '<a class="poster-card" href="#/detail/' + encodeURIComponent(item.type) + '/' +
+      encodeURIComponent(item.id) + '">' +
+      '<div class="poster-frame"><div class="poster-fallback">' + esc(item.name || '?') + '</div>' +
+      (item.poster
+        ? '<img src="' + esc(item.poster) + '" alt="Poster ' + esc(item.name || '') +
+          '" loading="lazy" onerror="this.remove()">'
+        : '') +
+      (watched ? '<span class="watched-badge poster-watched">✓ Ditonton</span>' : '') +
+      '</div>' +
+      '<p class="poster-name">' + esc(item.name || 'Tanpa judul') + '</p>' +
+      '<p class="poster-meta">' + esc([typeLabel(item.type), item.year || ''].filter(Boolean).join(' · ')) + '</p>' +
+      '</a>' +
+      '<div class="library-actions">' +
+      '<button type="button" class="btn btn-small" data-library-watched="' +
+      esc(libraryKey(item.type, item.id)) + '">' +
+      (watched ? 'Belum Ditonton' : 'Sudah Ditonton') + '</button>' +
+      '<button type="button" class="btn btn-small btn-danger" data-library-remove="' +
+      esc(libraryKey(item.type, item.id)) + '">Hapus</button>' +
+      '</div></div>';
+  }
+
+  function viewLibrary() {
+    var seq = ++renderSeq;
+    setActiveNav('library');
+
+    function render() {
+      if (seq !== renderSeq) return;
+      var continueList = continueWatchingList().filter(function (p) {
+        return libraryFilter === 'all' || p.type === libraryFilter;
+      });
+      var items = userData.library
+        .filter(function (item) { return libraryFilter === 'all' || item.type === libraryFilter; })
+        .slice()
+        .sort(function (a, b) {
+          return Math.max(b.lastWatchedAt || 0, b.addedAt || 0) -
+            Math.max(a.lastWatchedAt || 0, a.addedAt || 0);
+        });
+
+      app.innerHTML =
+        '<p class="eyebrow">Koleksimu</p>' +
+        '<h1 class="page-title">Pustaka</h1>' +
+        '<p class="sync-status sync-' + userdataSyncStatus + '" data-userdata-sync role="status">' +
+        esc(userdataSyncStatus === 'synced' ? 'Tersinkron ke akun'
+          : userdataSyncStatus === 'syncing' ? 'Menyinkronkan ke akun…'
+          : 'Hanya tersimpan di perangkat ini') + '</p>' +
+        '<div class="segmented library-filter" role="tablist" aria-label="Filter pustaka">' +
+        [['all', 'Semua'], ['movie', 'Film'], ['series', 'Series']].map(function (pair) {
+          return '<button type="button" data-library-filter="' + pair[0] + '"' +
+            (libraryFilter === pair[0] ? ' class="active"' : '') + '>' + pair[1] + '</button>';
+        }).join('') +
+        '</div>' +
+        (continueList.length
+          ? '<section class="catalog-section"><div class="catalog-head">' +
+            '<h2 class="catalog-title">Lanjut Menonton</h2></div>' +
+            '<div class="poster-row continue-row">' +
+            continueList.map(continueCardHTML).join('') + '</div></section>'
+          : '') +
+        '<h2 class="section-title">Daftar Saya</h2>' +
+        (items.length
+          ? '<div class="poster-grid library-grid">' + items.map(libraryCardHTML).join('') + '</div>'
+          : '<div class="empty-state"><h2>Pustaka masih kosong</h2>' +
+            '<p>Tambahkan film atau series dari halaman detailnya dengan tombol ' +
+            '“Tambah ke Pustaka”, nanti judulnya muncul di sini dan mengikuti akunmu ' +
+            'di perangkat mana pun.</p>' +
+            '<a class="btn btn-primary" href="#/discover">Jelajah judul</a></div>');
+
+      app.querySelectorAll('[data-library-filter]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          libraryFilter = btn.getAttribute('data-library-filter');
+          render();
+        });
+      });
+      bindContinueCards(app, render);
+      app.querySelectorAll('[data-library-remove]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var parts = btn.getAttribute('data-library-remove').split(':');
+          removeFromLibrary(parts[0], parts.slice(1).join(':'));
+          toast('Dihapus dari Pustaka.');
+          render();
+        });
+      });
+      app.querySelectorAll('[data-library-watched]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var parts = btn.getAttribute('data-library-watched').split(':');
+          var type = parts[0];
+          var id = parts.slice(1).join(':');
+          setWatched({ id: id, type: type, videoId: id }, !isWatched(id));
+          render();
+        });
+      });
+    }
+
+    render();
+  }
+
+  /* ---------------- View: Kalender ---------------- */
+
+  async function viewCalendar() {
+    var seq = ++renderSeq;
+    setActiveNav('calendar');
+    app.innerHTML =
+      '<p class="eyebrow">Jadwal rilis</p>' +
+      '<h1 class="page-title">Kalender</h1>' +
+      '<p class="page-sub">Episode yang baru rilis dan yang akan datang dari series di Pustakamu.</p>' +
+      '<div id="calendar-body"><p class="inline-note">Memuat jadwal episode…</p></div>';
+
+    var seriesItems = userData.library.filter(function (item) { return item.type === 'series'; });
+    var body = document.getElementById('calendar-body');
+    if (!seriesItems.length) {
+      body.innerHTML =
+        '<div class="empty-state"><h2>Belum ada series di Pustaka</h2>' +
+        '<p>Kalender ini terisi dari series yang kamu simpan. Tambahkan series ke Pustaka ' +
+        'dari halaman detailnya, lalu jadwal episode barunya muncul di sini.</p>' +
+        '<a class="btn btn-primary" href="#/library">Ke Pustaka</a></div>';
+      return;
+    }
+
+    await ensureManifests();
+    if (seq !== renderSeq) return;
+
+    var now = Date.now();
+    var from = now - 7 * 24 * 60 * 60 * 1000;
+    var until = now + 90 * 24 * 60 * 60 * 1000;
+    var entries = [];
+    await Promise.all(seriesItems.map(async function (item) {
+      var meta = await fetchMeta('series', item.id);
+      if (!meta || !Array.isArray(meta.videos)) return;
+      meta.videos.forEach(function (video) {
+        if (!video.released) return;
+        var when = new Date(video.released).getTime();
+        if (isNaN(when) || when < from || when > until) return;
+        entries.push({
+          when: when,
+          seriesId: item.id,
+          seriesName: item.name || meta.name || 'Series',
+          poster: item.poster || meta.poster || '',
+          season: video.season,
+          episode: video.episode,
+          title: video.title || video.name || '',
+          videoId: video.id
+        });
+      });
+    }));
+    if (seq !== renderSeq) return;
+
+    if (!entries.length) {
+      body.innerHTML =
+        '<div class="empty-state"><h2>Tidak ada episode dalam waktu dekat</h2>' +
+        '<p>Series di Pustakamu belum punya episode yang baru rilis atau akan rilis ' +
+        'dalam 90 hari ke depan menurut add-on metadata.</p></div>';
+      return;
+    }
+
+    entries.sort(function (a, b) { return a.when - b.when; });
+    var groups = [];
+    var groupByDay = {};
+    entries.forEach(function (entry) {
+      var day = new Date(entry.when);
+      day.setHours(0, 0, 0, 0);
+      var key = day.getTime();
+      if (!groupByDay[key]) {
+        groupByDay[key] = { day: day, items: [] };
+        groups.push(groupByDay[key]);
+      }
+      groupByDay[key].items.push(entry);
+    });
+
+    function dayLabel(day) {
+      var today = new Date();
+      today.setHours(0, 0, 0, 0);
+      var diff = Math.round((day - today) / (24 * 60 * 60 * 1000));
+      var formatted = day.toLocaleDateString('id-ID', {
+        weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'
+      });
+      if (diff === 0) return 'Hari ini · ' + formatted;
+      if (diff === 1) return 'Besok · ' + formatted;
+      if (diff === -1) return 'Kemarin · ' + formatted;
+      return formatted;
+    }
+
+    body.innerHTML = groups.map(function (group) {
+      return '<section class="calendar-group">' +
+        '<h2 class="section-title">' + esc(dayLabel(group.day)) + '</h2>' +
+        '<div class="calendar-list">' +
+        group.items.map(function (entry) {
+          return '<a class="calendar-item" href="#/detail/series/' +
+            encodeURIComponent(entry.seriesId) + '">' +
+            (entry.poster
+              ? '<img class="calendar-poster" src="' + esc(entry.poster) +
+                '" alt="" loading="lazy" onerror="this.remove()">'
+              : '<span class="calendar-poster calendar-poster-fallback">' +
+                esc((entry.seriesName || '?').charAt(0)) + '</span>') +
+            '<span class="calendar-body">' +
+            '<span class="calendar-series">' + esc(entry.seriesName) + '</span>' +
+            '<span class="calendar-episode">' +
+            esc(episodeLabel(entry.season, entry.episode) +
+              (entry.title ? ' · ' + entry.title : '')) +
+            (isWatched(entry.videoId) ? ' <span class="watched-badge">✓ Ditonton</span>' : '') +
+            '</span></span></a>';
+        }).join('') +
+        '</div></section>';
+    }).join('');
+  }
+
+  /* ---------------- View: Pengaturan ---------------- */
+
+  function languageOptionsHTML(selected, includeNone) {
+    return (includeNone ? '<option value="">Tidak ada</option>' : '') +
+      SUBTITLE_LANGUAGES.map(function (code) {
+        return '<option value="' + code + '"' +
+          (langGroup(selected) === code ? ' selected' : '') + '>' +
+          esc(langLabel(code)) + '</option>';
+      }).join('');
+  }
+
+  function switchRowHTML(id, label, description, checked) {
+    return '<label class="setting-row setting-switch-row" for="' + id + '">' +
+      '<span class="setting-text"><span class="setting-label">' + esc(label) + '</span>' +
+      (description ? '<span class="setting-desc">' + esc(description) + '</span>' : '') +
+      '</span>' +
+      '<input type="checkbox" class="switch-input" id="' + id + '"' +
+      (checked ? ' checked' : '') + '>' +
+      '<span class="switch" aria-hidden="true"></span></label>';
+  }
+
+  function viewSettings() {
+    var seq = ++renderSeq;
+    setActiveNav('settings');
+    var cfg = settings();
+
+    app.innerHTML =
+      '<p class="eyebrow">Preferensi</p>' +
+      '<h1 class="page-title">Pengaturan</h1>' +
+      '<p class="page-sub">Pengaturan ini tersimpan per akun dan mengikuti kamu di perangkat mana pun.</p>' +
+      '<p class="sync-status sync-' + userdataSyncStatus + '" data-userdata-sync role="status">' +
+      esc(userdataSyncStatus === 'synced' ? 'Tersinkron ke akun'
+        : userdataSyncStatus === 'syncing' ? 'Menyinkronkan ke akun…'
+        : 'Hanya tersimpan di perangkat ini') + '</p>' +
+
+      '<section class="settings-card"><h2 class="section-title">Antarmuka</h2>' +
+      switchRowHTML('set-spotlight', 'Tampilkan spotlight di beranda',
+        'Hero besar berganti dari katalog populer di bagian atas beranda.', cfg.spotlight) +
+      '</section>' +
+
+      '<section class="settings-card"><h2 class="section-title">Player · Subtitle</h2>' +
+      '<div class="setting-row"><label class="setting-text" for="set-sub-primary">' +
+      '<span class="setting-label">Bahasa subtitle utama</span>' +
+      '<span class="setting-desc">Diaktifkan otomatis saat video diputar.</span></label>' +
+      '<select id="set-sub-primary" class="text-input">' +
+      languageOptionsHTML(cfg.subtitlePrimary, false) + '</select></div>' +
+      '<div class="setting-row"><label class="setting-text" for="set-sub-secondary">' +
+      '<span class="setting-label">Bahasa subtitle kedua</span>' +
+      '<span class="setting-desc">Dipakai bila bahasa utama tidak tersedia.</span></label>' +
+      '<select id="set-sub-secondary" class="text-input">' +
+      languageOptionsHTML(cfg.subtitleSecondary, true) + '</select></div>' +
+      switchRowHTML('set-sub-only', 'Hanya tampilkan bahasa pilihan',
+        'Daftar subtitle di player hanya berisi bahasa utama dan kedua.', cfg.subtitleOnlyPreferred) +
+      '<div class="setting-row"><label class="setting-text" for="set-sub-size">' +
+      '<span class="setting-label">Ukuran subtitle</span></label>' +
+      '<span class="setting-range"><input type="range" id="set-sub-size" min="50" max="200" step="5" value="' +
+      esc(cfg.subtitleSize) + '"><span id="set-sub-size-value">' + esc(cfg.subtitleSize) + '%</span></span></div>' +
+      '<div class="setting-row"><label class="setting-text" for="set-sub-position">' +
+      '<span class="setting-label">Posisi vertikal dari bawah</span></label>' +
+      '<span class="setting-range"><input type="range" id="set-sub-position" min="0" max="40" step="1" value="' +
+      esc(cfg.subtitlePosition) + '"><span id="set-sub-position-value">' + esc(cfg.subtitlePosition) + '%</span></span></div>' +
+      '<div class="setting-row"><label class="setting-text" for="set-sub-color">' +
+      '<span class="setting-label">Warna teks subtitle</span></label>' +
+      '<input type="color" id="set-sub-color" class="color-input" value="' + esc(cfg.subtitleColor) + '"></div>' +
+      '<div class="setting-row"><label class="setting-text" for="set-sub-bg">' +
+      '<span class="setting-label">Warna latar subtitle</span></label>' +
+      '<input type="color" id="set-sub-bg" class="color-input" value="' + esc(cfg.subtitleBackground) + '"></div>' +
+      switchRowHTML('set-sub-bg-transparent', 'Latar subtitle transparan',
+        'Abaikan warna latar dan tampilkan teks langsung di atas video.', cfg.subtitleBackgroundTransparent) +
+      switchRowHTML('set-sub-bold', 'Subtitle tebal (bold)', '', cfg.subtitleBold) +
+      '<div class="subtitle-preview" id="subtitle-preview">' +
+      '<span>Contoh subtitle bahasa Indonesia</span></div>' +
+      '</section>' +
+
+      '<section class="settings-card"><h2 class="section-title">Player · Putar Otomatis</h2>' +
+      switchRowHTML('set-autoplay', 'Putar episode berikutnya otomatis',
+        'Popup hitung mundur muncul menjelang episode selesai.', cfg.autoplayNext) +
+      '<div class="setting-row"><label class="setting-text" for="set-autoplay-seconds">' +
+      '<span class="setting-label">Durasi popup (detik)</span></label>' +
+      '<input type="number" id="set-autoplay-seconds" class="text-input setting-number" min="0" max="120" step="1" value="' +
+      esc(cfg.autoplayPopupSeconds) + '"></div>' +
+      '</section>' +
+
+      '<section class="settings-card"><h2 class="section-title">Player · Kontrol</h2>' +
+      '<div class="setting-row"><label class="setting-text" for="set-seek">' +
+      '<span class="setting-label">Seek tombol panah (detik)</span>' +
+      '<span class="setting-desc">Panah kiri/kanan di keyboard saat memutar.</span></label>' +
+      '<input type="number" id="set-seek" class="text-input setting-number" min="1" max="120" step="1" value="' +
+      esc(cfg.seekSeconds) + '"></div>' +
+      '<div class="setting-row"><label class="setting-text" for="set-seek-shift">' +
+      '<span class="setting-label">Seek Shift + panah (detik)</span></label>' +
+      '<input type="number" id="set-seek-shift" class="text-input setting-number" min="1" max="60" step="1" value="' +
+      esc(cfg.seekShiftSeconds) + '"></div>' +
+      '<p class="inline-note">Pintasan player: Spasi putar/jeda, panah kiri/kanan seek, ' +
+      'panah atas/bawah volume, F layar penuh, M bisu.</p>' +
+      '</section>';
+
+    function bindSwitch(id, key) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('change', function () {
+        var patch = {};
+        patch[key] = el.checked;
+        updateSettings(patch);
+        applySubtitleStyle();
+        refreshPreview();
+      });
+    }
+    function bindValue(id, key, parse) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('change', function () {
+        var patch = {};
+        patch[key] = parse ? parse(el.value) : el.value;
+        updateSettings(patch);
+        applySubtitleStyle();
+        refreshPreview();
+      });
+    }
+    function refreshPreview() {
+      var preview = document.getElementById('subtitle-preview');
+      if (!preview || seq !== renderSeq) return;
+      var current = settings();
+      var span = preview.querySelector('span');
+      span.style.fontSize = (17 * (Number(current.subtitleSize) || 100) / 100) + 'px';
+      span.style.color = current.subtitleColor;
+      span.style.background = current.subtitleBackgroundTransparent
+        ? 'transparent'
+        : hexToRgba(current.subtitleBackground, 0.75);
+      span.style.fontWeight = current.subtitleBold ? '700' : '400';
+      span.style.bottom = (Number(current.subtitlePosition) || 0) + '%';
+    }
+
+    bindSwitch('set-spotlight', 'spotlight');
+    bindValue('set-sub-primary', 'subtitlePrimary');
+    bindValue('set-sub-secondary', 'subtitleSecondary');
+    bindSwitch('set-sub-only', 'subtitleOnlyPreferred');
+    bindSwitch('set-sub-bg-transparent', 'subtitleBackgroundTransparent');
+    bindSwitch('set-sub-bold', 'subtitleBold');
+    bindValue('set-sub-color', 'subtitleColor');
+    bindValue('set-sub-bg', 'subtitleBackground');
+    bindSwitch('set-autoplay', 'autoplayNext');
+    bindValue('set-autoplay-seconds', 'autoplayPopupSeconds', function (v) {
+      return Math.max(0, Math.min(120, Number(v) || 0));
+    });
+    bindValue('set-seek', 'seekSeconds', function (v) {
+      return Math.max(1, Math.min(120, Number(v) || 10));
+    });
+    bindValue('set-seek-shift', 'seekShiftSeconds', function (v) {
+      return Math.max(1, Math.min(60, Number(v) || 3));
+    });
+
+    var sizeInput = document.getElementById('set-sub-size');
+    if (sizeInput) {
+      sizeInput.addEventListener('input', function () {
+        document.getElementById('set-sub-size-value').textContent = sizeInput.value + '%';
+        updateSettings({ subtitleSize: Number(sizeInput.value) });
+        applySubtitleStyle();
+        refreshPreview();
+      });
+    }
+    var positionInput = document.getElementById('set-sub-position');
+    if (positionInput) {
+      positionInput.addEventListener('input', function () {
+        document.getElementById('set-sub-position-value').textContent = positionInput.value + '%';
+        updateSettings({ subtitlePosition: Number(positionInput.value) });
+        refreshPreview();
+      });
+    }
+    refreshPreview();
   }
 
   /* ---------------- Router & init ---------------- */
@@ -1566,6 +3312,12 @@
     document.body.classList.toggle('player-mode', page === 'player');
     if (page === 'addons') {
       viewAddons();
+    } else if (page === 'library') {
+      viewLibrary();
+    } else if (page === 'calendar') {
+      viewCalendar();
+    } else if (page === 'settings') {
+      viewSettings();
     } else if (page === 'discover') {
       viewDiscover();
     } else if (page === 'search') {
@@ -1623,6 +3375,14 @@
     } else {
       await syncChain.catch(function () { return false; });
     }
+    if (userdataSyncPending) {
+      clearTimeout(userdataSyncTimer);
+      userdataSyncTimer = null;
+      userdataSyncPending = false;
+      await pushUserDataToServer();
+    } else {
+      await userdataSyncChain.catch(function () { return false; });
+    }
 
     try {
       await fetchWithTimeout('/api/logout', { method: 'POST' }, 8000);
@@ -1655,6 +3415,8 @@
     configureProfileStorage(currentUsername);
     renderProfile();
     await initializeAddons();
+    await initializeUserData();
+    applySubtitleStyle();
     appReady = true;
     updateSidebarCount();
     route();

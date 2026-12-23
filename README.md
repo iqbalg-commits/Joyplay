@@ -80,8 +80,18 @@ password add-on tersebut.
 ## Tampilan
 
 Layout terinspirasi Stremio Web (sidebar, board katalog, jelajah,
-detail dengan panel stream, player full-screen) dengan kode dan aset
-sendiri. Palet hijau gelap dengan aksen oranye.
+pustaka, kalender, pengaturan, detail dengan panel stream, player
+full-screen) dengan kode dan aset sendiri, termasuk logo Joyplay
+(`logo.svg`/`favicon.svg`: segitiga play oranye di kotak hijau gelap).
+Palet hijau gelap dengan aksen oranye.
+
+Pustaka (Lanjut Menonton + Daftar Saya), progres putar, tanda sudah
+ditonton, kalender episode series di pustaka, dan pengaturan
+(spotlight, subtitle, autoplay episode berikut, seek keyboard)
+tersimpan per akun dan disinkronkan lewat KV yang sama
+(`api/userdata.js`, key `joyplay:userdata:<username>`). Tanpa KV atau
+dalam mode terbuka, semuanya tetap jalan dari localStorage perangkat
+ini.
 
 ## Struktur
 
@@ -93,6 +103,8 @@ sendiri. Palet hijau gelap dengan aksen oranye.
 - `middleware.js` — Vercel Edge Middleware, gerbang login
 - `api/login.js`, `api/logout.js`, `api/me.js` — sesi profil
 - `api/addons.js` — sinkron daftar URL add-on per akun via KV/Upstash REST
+- `api/userdata.js` — sinkron pustaka/progres/ditonton/pengaturan per akun
+- `logo.svg`, `favicon.svg` — logo dan ikon Joyplay
 - `api/proxy.js` — Vercel serverless function, CORS proxy fallback
   untuk add-on yang tidak mengirim header CORS
 
