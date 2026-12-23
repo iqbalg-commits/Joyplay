@@ -80,10 +80,13 @@ password add-on tersebut.
 ## Tampilan
 
 Layout terinspirasi Stremio Web (sidebar, board katalog, jelajah,
-pustaka, kalender, pengaturan, detail dengan panel stream, player
-full-screen) dengan kode dan aset sendiri, termasuk logo Joyplay
-(`logo.svg`/`favicon.svg`: segitiga play oranye di kotak hijau gelap).
-Palet hijau gelap dengan aksen oranye.
+pustaka, kalender, pengaturan, detail dengan tombol Putar besar lalu
+layar Pilih Server, player full-screen) dengan kode dan aset sendiri,
+termasuk logo Joyplay (`logo.svg`/`favicon.svg`: segitiga play oranye
+di kotak hijau gelap). Palet hijau gelap dengan aksen oranye. Ukuran
+subtitle bisa diatur langsung dari panel subtitle di player (slider
+Kecil–Besar, tombol −/+, pratinjau) dan tersimpan ke pengaturan yang
+sama dengan halaman Pengaturan.
 
 Pustaka (Lanjut Menonton + Daftar Saya), progres putar, tanda sudah
 ditonton, kalender episode series di pustaka, dan pengaturan

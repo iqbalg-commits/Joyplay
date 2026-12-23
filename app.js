@@ -14,6 +14,8 @@
   var app = document.getElementById('app');
   var renderSeq = 0;
   var playerState = null;
+  var serverPickerState = null;
+  var activeDetailPlayRefresh = null;
   var cleanupView = null;
   var streamRegistry = {};
   var streamCounter = 0;
@@ -1599,6 +1601,117 @@
     }).join(', ');
   }
 
+  function episodeObject(video) {
+    if (!video) return null;
+    return {
+      id: video.id,
+      season: video.season,
+      episode: video.episode,
+      title: video.title || video.name || ''
+    };
+  }
+
+  function sortedEpisodes(meta) {
+    return ((meta && meta.videos) || []).slice().sort(function (a, b) {
+      return (a.season || 0) - (b.season || 0) ||
+        (a.episode || 0) - (b.episode || 0);
+    });
+  }
+
+  // Sasaran tombol Putar: episode yang sedang berjalan dari progres,
+  // kalau tidak ada episode berikutnya yang belum ditonton, kalau belum
+  // ada data sama sekali episode pertama.
+  function playTargetFor(meta, type) {
+    var videos = sortedEpisodes(meta);
+    if (type !== 'series' || !videos.length) {
+      return { videoId: meta.id, episode: null, label: 'Putar' };
+    }
+    var regular = videos.filter(function (v) { return (v.season || 0) !== 0; });
+    var pool = regular.length ? regular : videos;
+
+    var progress = null;
+    Object.keys(userData.progress).forEach(function (key) {
+      var p = userData.progress[key];
+      if (!p || p.id !== meta.id || p.type !== type) return;
+      var known = videos.some(function (v) { return v.id === p.videoId; });
+      if (known && (!progress || (p.updatedAt || 0) > (progress.updatedAt || 0))) {
+        progress = p;
+      }
+    });
+    if (progress) {
+      var current = videos.filter(function (v) { return v.id === progress.videoId; })[0];
+      return {
+        videoId: current.id,
+        episode: episodeObject(current),
+        label: 'Putar ' + episodeLabel(current.season, current.episode)
+      };
+    }
+
+    var anyWatched = pool.some(function (v) { return isWatched(v.id); });
+    var next = pool.filter(function (v) { return !isWatched(v.id); })[0];
+    if (anyWatched && next) {
+      return {
+        videoId: next.id,
+        episode: episodeObject(next),
+        label: 'Putar ' + episodeLabel(next.season, next.episode)
+      };
+    }
+    return { videoId: pool[0].id, episode: episodeObject(pool[0]), label: 'Putar' };
+  }
+
+  // Stream tidak lagi tampil di detail: klik Putar/episode membuka
+  // layar Pilih Server tersendiri, baru dari sana masuk player.
+  function openServerPicker(meta, type, videoId, episode) {
+    var epText = episode
+      ? episodeLabel(episode.season, episode.episode) +
+        (episode.title ? ' · ' + episode.title : '')
+      : '';
+    serverPickerState = {
+      type: type,
+      videoId: videoId,
+      heading: meta.name || 'Tanpa judul',
+      subheading: epText,
+      title: (meta.name || 'Tanpa judul') + (epText ? ' — ' + epText : ''),
+      meta: Object.assign({}, metaSnapshot(meta, type), { videos: meta.videos || [] }),
+      episode: episode || null,
+      backHash: '#/detail/' + encodeURIComponent(type) + '/' +
+        encodeURIComponent(meta.id)
+    };
+    if (location.hash === '#/pilih-server') route();
+    else location.hash = '#/pilih-server';
+  }
+
+  function viewServerPicker() {
+    var seq = ++renderSeq;
+    setActiveNav('home');
+    if (!serverPickerState) {
+      location.hash = '#/';
+      return;
+    }
+    var state = serverPickerState;
+    app.innerHTML =
+      '<section class="server-picker">' +
+      '<button type="button" class="btn server-back" id="server-back">' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg>' +
+      'Kembali ke Detail</button>' +
+      '<p class="eyebrow">Pilih Server</p>' +
+      '<h1 class="page-title server-title">' + esc(state.heading) + '</h1>' +
+      (state.subheading
+        ? '<p class="server-subtitle">' + esc(state.subheading) + '</p>'
+        : '') +
+      '<p class="page-sub">Pilih server untuk mulai memutar.</p>' +
+      '<div id="streams" class="server-streams"></div>' +
+      '</section>';
+    document.getElementById('server-back').addEventListener('click', function () {
+      location.hash = state.backHash;
+    });
+    loadStreams(state.type, state.videoId, {
+      title: state.title,
+      meta: state.meta,
+      episode: state.episode
+    }, seq);
+  }
+
   async function viewDetail(type, id) {
     var seq = ++renderSeq;
     setActiveNav('home');
@@ -1658,6 +1771,9 @@
       (genres.length ? '<div class="chip-row">' + genres.map(function (g) {
         return '<span class="chip">' + esc(g) + '</span>';
       }).join('') + '</div>' : '') +
+      '<button type="button" class="btn btn-primary btn-play-main" id="detail-play">' +
+      '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>' +
+      '<span id="detail-play-label">Putar</span></button>' +
       '<div class="detail-actions">' +
       (trailerUrl
         ? '<a class="btn" href="' + esc(trailerUrl) + '" target="_blank" rel="noopener noreferrer">' +
@@ -1690,16 +1806,14 @@
     }
 
     var isSeries = type === 'series' && Array.isArray(meta.videos) && meta.videos.length;
-    var hasMain = !!(aboutHTML || isSeries);
     app.innerHTML = heroHTML +
-      '<div class="detail-grid' + (hasMain ? '' : ' detail-grid-single') + '">' +
-      '<div class="detail-main">' + aboutHTML +
+      '<div class="detail-main detail-content">' + aboutHTML +
       (isSeries ? '<h2 class="section-title">Episode</h2><div id="episodes"></div>' : '') +
-      '</div>' +
-      '<aside class="stream-panel"><h2 class="section-title">Stream</h2><div id="streams"></div></aside>' +
       '</div>';
 
     function refreshDetailButtons() {
+      var playLabel = document.getElementById('detail-play-label');
+      if (playLabel) playLabel.textContent = playTargetFor(meta, type).label;
       var libBtn = document.getElementById('detail-library');
       var watchedBtn = document.getElementById('detail-watched');
       if (libBtn) {
@@ -1714,6 +1828,14 @@
           : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>Tandai Sudah Ditonton';
         watchedBtn.classList.toggle('btn-primary', isWatched(id));
       }
+    }
+    activeDetailPlayRefresh = refreshDetailButtons;
+    var playBtnEl = document.getElementById('detail-play');
+    if (playBtnEl) {
+      playBtnEl.addEventListener('click', function () {
+        var target = playTargetFor(meta, type);
+        openServerPicker(meta, type, target.videoId, target.episode);
+      });
     }
     var libBtnEl = document.getElementById('detail-library');
     if (libBtnEl) {
@@ -1756,12 +1878,6 @@
 
     if (isSeries) {
       renderEpisodes(meta, type, seq);
-    } else {
-      loadStreams(type, id, {
-        title: meta.name || 'Tanpa judul',
-        meta: Object.assign({}, snapshot, { videos: meta.videos || [] }),
-        episode: null
-      }, seq);
     }
   }
 
@@ -1831,36 +1947,16 @@
             season: video.season, episode: video.episode
           }, nowWatched);
           selectSeason(season);
-          var activeItem = listEl.querySelector('.episode-item.active');
-          if (!activeItem) {
-            var item = listEl.querySelector('[data-episode-id="' + CSS.escape(episodeId) + '"]');
-            if (item) item.classList.add('active');
-          }
+          if (activeDetailPlayRefresh) activeDetailPlayRefresh();
           toast(nowWatched ? 'Episode ditandai sudah ditonton.' : 'Tanda ditonton episode dihapus.');
         });
       });
     }
 
-    function selectEpisode(item, metaRef, typeRef, seqRef) {
-      listEl.querySelectorAll('.episode-item').forEach(function (b) {
-        b.classList.toggle('active', b === item);
-      });
+    function selectEpisode(item, metaRef, typeRef) {
       var episodeId = item.getAttribute('data-episode-id');
       var video = metaRef.videos.filter(function (v) { return v.id === episodeId; })[0] || {};
-      var label = episodeLabel(video.season, video.episode) +
-        (video.title || video.name ? ' · ' + (video.title || video.name) : '');
-      loadStreams(typeRef, episodeId, {
-        title: (metaRef.name || '') + ' — ' + label,
-        meta: Object.assign({}, metaSnapshot(metaRef, typeRef), { videos: metaRef.videos || [] }),
-        episode: {
-          id: episodeId, season: video.season, episode: video.episode,
-          title: video.title || video.name || ''
-        }
-      }, seqRef);
-      var streamsEl = document.getElementById('streams');
-      if (streamsEl && window.innerWidth < 1100) {
-        streamsEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
+      openServerPicker(metaRef, typeRef, episodeId, episodeObject(video));
     }
 
     tabs.forEach(function (tab) {
@@ -1872,8 +1968,6 @@
     var firstSeason = seasonKeys.filter(function (s) { return s !== 0; })[0];
     if (firstSeason == null) firstSeason = seasonKeys[0];
     selectSeason(firstSeason);
-    var firstItem = listEl.querySelector('.episode-item');
-    if (firstItem) selectEpisode(firstItem, meta, type, seq);
   }
 
   /* ---------------- Stream ---------------- */
@@ -1888,7 +1982,7 @@
     var providers = addons.filter(function (a) { return supports(a, 'stream', type, videoId); });
     if (!providers.length) {
       container.innerHTML =
-        '<div class="empty-state"><h2>Belum ada add-on stream</h2>' +
+        '<div class="empty-state"><h2>Tidak ada stream ditemukan</h2>' +
         '<p>Judul ini belum bisa diputar karena belum ada add-on stream yang terpasang. ' +
         'Pasang add-on stream kamu di halaman Add-on.</p>' +
         '<a class="btn btn-primary" href="#/addons">Pasang add-on stream</a></div>';
@@ -1901,6 +1995,21 @@
         '<p class="inline-note">Memuat stream…</p></div>';
     }).join('');
 
+    var pending = providers.length;
+    var totalStreams = 0;
+    var failedProviders = 0;
+    function finishProvider() {
+      pending -= 1;
+      if (pending > 0 || totalStreams > 0) return;
+      container.innerHTML =
+        '<div class="empty-state"><h2>Tidak ada stream ditemukan</h2>' +
+        '<p>' + (failedProviders
+          ? 'Add-on stream tidak terjangkau atau tidak menyediakan stream untuk judul ini. '
+          : 'Add-on stream yang terpasang tidak menyediakan stream untuk judul ini. ') +
+        'Coba pasang add-on stream lain di halaman Add-on, lalu kembali ke sini.</p>' +
+        '<a class="btn btn-primary" href="#/addons">Ke halaman Add-on</a></div>';
+    }
+
     providers.forEach(function (addon, i) {
       var url = baseOf(addon.manifestUrl) + '/stream/' + type + '/' + videoId + '.json';
       fetchJSON(url).then(function (data) {
@@ -1908,10 +2017,12 @@
         var groupEl = container.querySelector('[data-stream-group="' + i + '"]');
         if (!groupEl) return;
         var streams = (data && data.streams) || [];
+        totalStreams += streams.length;
         if (!streams.length) {
           groupEl.innerHTML =
             '<h3 class="stream-group-head">' + esc(addon.manifest.name) + '</h3>' +
             '<p class="inline-note">Tidak ada stream dari add-on ini untuk judul ini.</p>';
+          finishProvider();
           return;
         }
         groupEl.innerHTML =
@@ -1920,13 +2031,16 @@
           streams.map(function (s) { return streamItemHTML(s, type, videoId, context, addon.manifestUrl); }).join('') +
           '</div>';
         bindStreamButtons(groupEl);
+        finishProvider();
       }).catch(function () {
         if (mySeq !== streamsSeq || viewSeq !== renderSeq) return;
         var groupEl = container.querySelector('[data-stream-group="' + i + '"]');
         if (!groupEl) return;
+        failedProviders += 1;
         groupEl.innerHTML =
           '<h3 class="stream-group-head">' + esc(addon.manifest.name) + '</h3>' +
           '<p class="inline-error">Add-on ini tidak terjangkau saat memuat stream.</p>';
+        finishProvider();
       });
     });
   }
@@ -2038,6 +2152,37 @@
     return out;
   }
 
+  function clampSubtitleSize(value) {
+    var size = Number(value);
+    if (!isFinite(size) || size <= 0) size = 100;
+    return Math.max(50, Math.min(200, Math.round(size / 5) * 5));
+  }
+
+  // Pratinjau teks contoh mengikuti pengaturan subtitle yang sama
+  // dengan halaman Pengaturan (satu sumber: settings().subtitleSize).
+  function styleSubtitlePreview(span) {
+    if (!span) return;
+    var cfg = settings();
+    span.style.fontSize = (17 * clampSubtitleSize(cfg.subtitleSize) / 100) + 'px';
+    span.style.color = cfg.subtitleColor;
+    span.style.background = cfg.subtitleBackgroundTransparent
+      ? 'transparent'
+      : hexToRgba(cfg.subtitleBackground, 0.75);
+    span.style.fontWeight = cfg.subtitleBold ? '700' : '400';
+  }
+
+  // Samakan slider, label persen, dan pratinjau di panel subtitle player
+  // dengan ukuran tersimpan terakhir.
+  function syncPlayerSubtitleSizeUI() {
+    var size = clampSubtitleSize(settings().subtitleSize);
+    var input = document.getElementById('subtitle-size');
+    var value = document.getElementById('subtitle-size-value');
+    if (input) input.value = size;
+    if (value) value.textContent = size + '%';
+    styleSubtitlePreview(document.getElementById('subtitle-size-preview-text'));
+    return size;
+  }
+
   function applySubtitleStyle() {
     var cfg = settings();
     var styleEl = document.getElementById('joyplay-cue-style');
@@ -2051,7 +2196,7 @@
       : hexToRgba(cfg.subtitleBackground, 0.75);
     styleEl.textContent =
       '.video-wrap video::cue {' +
-      'font-size:' + (1.05 * (Number(cfg.subtitleSize) || 100) / 100) + 'em;' +
+      'font-size:' + (1.05 * clampSubtitleSize(cfg.subtitleSize) / 100) + 'em;' +
       'color:' + cfg.subtitleColor + ';' +
       'background:' + bg + ';' +
       'font-weight:' + (cfg.subtitleBold ? '700' : '400') + ';' +
@@ -2156,8 +2301,24 @@
       '<label for="subtitle-select">Bahasa subtitle</label>' +
       '<select id="subtitle-select" class="text-input" disabled>' +
       '<option value="">Memuat daftar subtitle…</option></select>' +
-      '<label for="subtitle-size">Ukuran <span id="subtitle-size-value">' + esc(cfg.subtitleSize) + '%</span></label>' +
-      '<input type="range" id="subtitle-size" min="50" max="200" step="5" value="' + esc(cfg.subtitleSize) + '">' +
+      '<div class="subtitle-size-control">' +
+      '<div class="subtitle-size-head">' +
+      '<label for="subtitle-size">Ukuran subtitle</label>' +
+      '<span class="subtitle-size-value" id="subtitle-size-value">' +
+      esc(clampSubtitleSize(cfg.subtitleSize)) + '%</span></div>' +
+      '<div class="subtitle-size-row">' +
+      '<button type="button" class="subtitle-size-step" id="subtitle-size-down" ' +
+      'aria-label="Perkecil ukuran subtitle">−</button>' +
+      '<span class="subtitle-size-end">Kecil</span>' +
+      '<input type="range" id="subtitle-size" min="50" max="200" step="5" value="' +
+      esc(clampSubtitleSize(cfg.subtitleSize)) + '" aria-label="Ukuran subtitle">' +
+      '<span class="subtitle-size-end">Besar</span>' +
+      '<button type="button" class="subtitle-size-step" id="subtitle-size-up" ' +
+      'aria-label="Perbesar ukuran subtitle">+</button>' +
+      '</div>' +
+      '<div class="subtitle-size-preview" aria-hidden="true">' +
+      '<span id="subtitle-size-preview-text">Contoh subtitle bahasa Indonesia</span></div>' +
+      '</div>' +
       '<label for="subtitle-position">Posisi dari bawah <span id="subtitle-position-value">' + esc(cfg.subtitlePosition) + '%</span></label>' +
       '<input type="range" id="subtitle-position" min="0" max="40" step="1" value="' + esc(cfg.subtitlePosition) + '">' +
       '<span class="player-status" id="subtitle-status"></span>' +
@@ -2290,6 +2451,7 @@
     subtitleBtn.addEventListener('click', function () {
       subtitlePanel.hidden = !subtitlePanel.hidden;
       subtitleBtn.setAttribute('aria-expanded', String(!subtitlePanel.hidden));
+      if (!subtitlePanel.hidden) syncPlayerSubtitleSizeUI();
       showControls();
     });
 
@@ -2573,11 +2735,30 @@
       applySubtitleStyle();
     }
 
+    function setSubtitleSize(value) {
+      var size = clampSubtitleSize(value);
+      updateSettings({ subtitleSize: size });
+      if (sizeInput) sizeInput.value = size;
+      if (sizeValue) sizeValue.textContent = size + '%';
+      styleSubtitlePreview(document.getElementById('subtitle-size-preview-text'));
+      applySubtitleStyle();
+    }
+    syncPlayerSubtitleSizeUI();
     if (sizeInput) {
       sizeInput.addEventListener('input', function () {
-        if (sizeValue) sizeValue.textContent = sizeInput.value + '%';
-        updateSettings({ subtitleSize: Number(sizeInput.value) });
-        applySubtitleStyle();
+        setSubtitleSize(Number(sizeInput.value));
+      });
+    }
+    var sizeDown = document.getElementById('subtitle-size-down');
+    if (sizeDown) {
+      sizeDown.addEventListener('click', function () {
+        setSubtitleSize(clampSubtitleSize(settings().subtitleSize) - 10);
+      });
+    }
+    var sizeUp = document.getElementById('subtitle-size-up');
+    if (sizeUp) {
+      sizeUp.addEventListener('click', function () {
+        setSubtitleSize(clampSubtitleSize(settings().subtitleSize) + 10);
       });
     }
     if (positionInput) {
@@ -3175,7 +3356,8 @@
       '<div class="setting-row"><label class="setting-text" for="set-sub-size">' +
       '<span class="setting-label">Ukuran subtitle</span></label>' +
       '<span class="setting-range"><input type="range" id="set-sub-size" min="50" max="200" step="5" value="' +
-      esc(cfg.subtitleSize) + '"><span id="set-sub-size-value">' + esc(cfg.subtitleSize) + '%</span></span></div>' +
+      esc(clampSubtitleSize(cfg.subtitleSize)) + '"><span id="set-sub-size-value">' +
+      esc(clampSubtitleSize(cfg.subtitleSize)) + '%</span></span></div>' +
       '<div class="setting-row"><label class="setting-text" for="set-sub-position">' +
       '<span class="setting-label">Posisi vertikal dari bawah</span></label>' +
       '<span class="setting-range"><input type="range" id="set-sub-position" min="0" max="40" step="1" value="' +
@@ -3243,7 +3425,7 @@
       if (!preview || seq !== renderSeq) return;
       var current = settings();
       var span = preview.querySelector('span');
-      span.style.fontSize = (17 * (Number(current.subtitleSize) || 100) / 100) + 'px';
+      span.style.fontSize = (17 * clampSubtitleSize(current.subtitleSize) / 100) + 'px';
       span.style.color = current.subtitleColor;
       span.style.background = current.subtitleBackgroundTransparent
         ? 'transparent'
@@ -3327,6 +3509,8 @@
         decodeURIComponent(parts[1] || 'movie'),
         decodeURIComponent(parts.slice(2).join('/') || '')
       );
+    } else if (page === 'pilih-server') {
+      viewServerPicker();
     } else if (page === 'player') {
       viewPlayer();
     } else {
