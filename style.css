@@ -1872,3 +1872,74 @@ body.player-mode .app { padding: 0; max-width: none; }
   .subtitle-lang { font-size: 16px; padding: 10px 11px; }
   .subtitle-entry-lang { font-size: 17px; }
 }
+
+/* Perbaikan overlay subtitle: footer ringkas, tidak menimpa daftar */
+.subtitle-overlay { background: rgba(0, 0, 0, 0.88); }
+.subtitle-columns { min-height: 0; }
+.subtitle-lang-col, .subtitle-entry-col {
+  display: flex; flex-direction: column; min-height: 0;
+}
+.subtitle-lang-list, .subtitle-entry-list { flex: 1; min-height: 0; }
+.subtitle-overlay-foot {
+  max-height: none; overflow: visible; flex: none;
+  grid-template-columns: 1fr auto; align-items: end; column-gap: 22px;
+}
+.subtitle-overlay-foot .subtitle-size-control {
+  grid-column: 1; border: 0; padding: 0;
+}
+.subtitle-size-preview { display: none; }
+.subtitle-pos-label, #subtitle-position, #subtitle-status { grid-column: 1; }
+.subtitle-done {
+  grid-column: 2; grid-row: 1 / span 4; width: auto;
+  padding: 13px 34px; border-radius: 999px; margin: 0;
+}
+@media (max-height: 500px) {
+  .subtitle-overlay { padding-top: 14px; padding-bottom: 12px; }
+  .subtitle-overlay-head { margin-bottom: 8px; }
+  .subtitle-overlay-head h2 { font-size: 25px; }
+  .subtitle-col-label { font-size: 14px; margin-bottom: 7px; }
+  .subtitle-lang { padding: 8px 13px; font-size: 16px; }
+  .subtitle-entry { padding: 8px 13px; }
+  .subtitle-entry-lang { font-size: 17px; }
+  .subtitle-overlay-foot { padding-top: 9px; margin-top: 9px; gap: 5px; }
+}
+
+/* Overlay subtitle minimalis */
+.subtitle-overlay {
+  background: rgba(5, 5, 5, 0.94);
+  backdrop-filter: none;
+  padding: 18px 28px 14px;
+}
+.subtitle-overlay-head h2 { font-size: 24px; font-weight: 700; }
+.subtitle-overlay-head { margin-bottom: 12px; }
+.panel-close { width: 34px; height: 34px; background: rgba(255,255,255,.1); border: 0; color: #fff; }
+.subtitle-columns { grid-template-columns: minmax(170px, 300px) 1fr; gap: 36px; }
+.subtitle-col-label { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: #8f8f8f; }
+.subtitle-lang { font-size: 16px; padding: 9px 13px; border-radius: 10px; }
+.subtitle-count { font-size: 12px; padding: 2px 9px; min-width: 28px; }
+.subtitle-entry { padding: 9px 13px; border-radius: 10px; gap: 3px; }
+.subtitle-entry-lang { font-size: 16px; }
+.subtitle-entry-id { font-size: 12.5px; }
+.subtitle-addon-pill { font-size: 11.5px; padding: 2px 10px; }
+.subtitle-overlay-foot {
+  display: flex; align-items: center; gap: 10px;
+  border-top: 1px solid rgba(255,255,255,.12);
+  padding-top: 12px; margin-top: 12px;
+}
+.subtitle-overlay-foot .foot-label { font-size: 12.5px; font-weight: 700; color: #a8a8a8; }
+.subtitle-overlay-foot input[type="range"] { width: 110px; flex: none; }
+.foot-step {
+  width: 30px; height: 30px; border-radius: 50%; flex: none;
+  background: rgba(255,255,255,.1); color: #fff; border: 0;
+  font-size: 17px; line-height: 1; cursor: pointer;
+}
+.subtitle-overlay-foot .subtitle-size-value { font-size: 13px; min-width: 40px; }
+.subtitle-overlay-foot .player-status { flex: 1; font-size: 12.5px; color: #a8a8a8; }
+.subtitle-done { padding: 10px 26px; }
+@media (max-width: 760px) {
+  .subtitle-overlay { padding: 14px 16px 12px; }
+  .subtitle-columns { grid-template-columns: 40% 1fr; gap: 16px; }
+  .subtitle-overlay-foot { flex-wrap: wrap; }
+  .subtitle-overlay-foot input[type="range"] { width: 80px; }
+  .subtitle-overlay-foot .player-status { display: none; }
+}

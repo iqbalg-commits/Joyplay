@@ -2532,6 +2532,7 @@
       '<span class="controls-spacer"></span>' +
       '<span class="time-label"><span id="time-current">0:00</span> / <span id="time-duration">0:00</span></span>' +
       '</div>' +
+      '</div>' +
       '<div class="subtitle-overlay" id="subtitle-panel" hidden>' +
       '<div class="subtitle-overlay-head">' +
       '<h2>Subtitle</h2>' +
@@ -2546,28 +2547,20 @@
       '<div class="subtitle-entry-list" id="subtitle-entry-list"></div></div>' +
       '</div>' +
       '<div class="subtitle-overlay-foot">' +
-      '<div class="subtitle-size-control">' +
-      '<div class="subtitle-size-head">' +
-      '<label for="subtitle-size">Ukuran subtitle</label>' +
-      '<span class="subtitle-size-value" id="subtitle-size-value">' +
-      esc(clampSubtitleSize(cfg.subtitleSize)) + '%</span></div>' +
-      '<div class="subtitle-size-row">' +
-      '<button type="button" class="subtitle-size-step" id="subtitle-size-down" aria-label="Perkecil ukuran subtitle">−</button>' +
-      '<span class="subtitle-size-end">Kecil</span>' +
+      '<span class="foot-label">Ukuran</span>' +
+      '<button type="button" class="foot-step" id="subtitle-size-down" aria-label="Perkecil ukuran subtitle">−</button>' +
       '<input type="range" id="subtitle-size" min="50" max="200" step="5" value="' +
       esc(clampSubtitleSize(cfg.subtitleSize)) + '" aria-label="Ukuran subtitle">' +
-      '<span class="subtitle-size-end">Besar</span>' +
-      '<button type="button" class="subtitle-size-step" id="subtitle-size-up" aria-label="Perbesar ukuran subtitle">+</button>' +
-      '</div>' +
-      '<div class="subtitle-size-preview" aria-hidden="true">' +
-      '<span id="subtitle-size-preview-text">Contoh subtitle bahasa Indonesia</span></div>' +
-      '</div>' +
-      '<label class="subtitle-pos-label" for="subtitle-position">Posisi dari bawah <span id="subtitle-position-value">' + esc(cfg.subtitlePosition) + '%</span></label>' +
-      '<input type="range" id="subtitle-position" min="0" max="40" step="1" value="' + esc(cfg.subtitlePosition) + '">' +
+      '<button type="button" class="foot-step" id="subtitle-size-up" aria-label="Perbesar ukuran subtitle">+</button>' +
+      '<span class="subtitle-size-value" id="subtitle-size-value">' +
+      esc(clampSubtitleSize(cfg.subtitleSize)) + '%</span>' +
+      '<span class="foot-label">Posisi</span>' +
+      '<input type="range" id="subtitle-position" min="0" max="40" step="1" value="' + esc(cfg.subtitlePosition) + '" aria-label="Posisi subtitle dari bawah">' +
+      '<span class="subtitle-size-value" id="subtitle-position-value">' + esc(cfg.subtitlePosition) + '%</span>' +
       '<span class="player-status" id="subtitle-status"></span>' +
       '<button type="button" class="btn btn-primary subtitle-done" id="subtitle-done">Selesai</button>' +
       '</div></div>' +
-      '</div></div></div>';
+      '</div></div>';
 
     var wrap = document.getElementById('video-wrap');
     var video = document.getElementById('video');
@@ -2769,8 +2762,13 @@
     subtitleBtn.addEventListener('click', function () {
       subtitlePanel.hidden = !subtitlePanel.hidden;
       subtitleBtn.setAttribute('aria-expanded', String(!subtitlePanel.hidden));
-      if (!subtitlePanel.hidden) syncPlayerSubtitleSizeUI();
-      showControls();
+      if (!subtitlePanel.hidden) {
+        syncPlayerSubtitleSizeUI();
+        clearTimeout(hideTimer);
+        setChromeVisible(false);
+      } else {
+        showControls();
+      }
     });
     document.getElementById('subtitle-close').addEventListener('click', closeSubtitlePanel);
     document.getElementById('subtitle-done').addEventListener('click', closeSubtitlePanel);
