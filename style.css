@@ -2860,3 +2860,27 @@ body.player-mode .app { padding: 0; max-width: none; }
 @media (max-width: 860px) {
   body.has-hero .spotlight-bg { object-position: 50% 50%; }
 }
+
+/* Bar saat scroll ala Idlix: pill hitam rounded melayang dengan
+   jarak dari tepi layar, muncul saat scroll dan hilang di paling
+   atas. Berlaku PC dan HP. */
+.topbar {
+  transition: background 0.35s ease, top 0.35s ease, left 0.35s ease,
+    right 0.35s ease, border-radius 0.35s ease;
+}
+body.topbar-solid .topbar {
+  top: 10px;
+  left: 12px;
+  right: 12px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.78);
+  backdrop-filter: blur(16px) saturate(1.2);
+  -webkit-backdrop-filter: blur(16px) saturate(1.2);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+}
+@media (min-width: 861px) {
+  body.topbar-solid .topbar { padding-left: 22px; padding-right: 22px; }
+}
+@media (max-width: 860px) {
+  body.topbar-solid .topbar { padding-left: 18px; padding-right: 18px; }
+}
