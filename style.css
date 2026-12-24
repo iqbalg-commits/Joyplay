@@ -3149,3 +3149,16 @@ body.player-locked #btn-ratio { display: none !important; }
   -webkit-backdrop-filter: none !important;
   box-shadow: none !important;
 }
+
+/* Hilangkan kotak biru tap/fokus/seleksi di player */
+.video-wrap, .video-wrap button, .player-controls button, .player-top button {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.video-wrap button:focus, .video-wrap button:active,
+.player-controls button:focus, .player-controls button:active {
+  outline: none !important;
+  box-shadow: none !important;
+}
+.video-wrap ::selection { background: transparent; }

@@ -3721,11 +3721,11 @@
     }
 
     function syncPlayIcon() {
-      // Film jalan: tombolnya garis dua (pause).
-      // Film pause: tombolnya segitiga (play).
+      // Sesuai maunya Iqbal: film pause tombolnya garis dua,
+      // film jalan tombolnya segitiga play.
       var playing = !video.paused && !video.ended;
-      iconPlay.hidden = playing;
-      iconPause.hidden = !playing;
+      iconPlay.hidden = !playing;
+      iconPause.hidden = playing;
     }
 
     function showControls() {
@@ -3747,6 +3747,7 @@
     }
 
     function togglePlay() {
+      setTimeout(syncPlayIcon, 60);
       if (video.paused || video.ended) {
         var p = video.play();
         if (p && p.catch) p.catch(function () { /* abaikan */ });
