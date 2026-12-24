@@ -2471,6 +2471,19 @@ body.player-mode .app { padding: 0; max-width: none; }
   backdrop-filter: blur(8px);
 }
 .audio-assist-pill[hidden] { display: none; }
+.audio-assist-pill.failed {
+  border-color: rgba(245, 158, 11, 0.75);
+  border-radius: 16px;
+}
+.audio-assist-pill.failed .audio-assist-dot {
+  background: #f59e0b;
+  box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.18);
+}
+.audio-assist-pill.failed #audio-assist-text {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+}
 .audio-assist-dot {
   flex: 0 0 auto;
   width: 8px;

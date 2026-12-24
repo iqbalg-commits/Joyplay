@@ -116,6 +116,84 @@ export function normalizeLanguage(lang) {
   return LANG_GROUPS[code] || code;
 }
 
+/**
+ * Error bantuan audio dengan kode alasan spesifik. `userMessage`
+ * adalah kalimat bahasa Indonesia yang ditampilkan ke pemilik di
+ * toast/pill player, jadi kegagalan probe tidak lagi tampil sebagai
+ * toast bisu generik tanpa sebab.
+ */
+export function assistError(code, userMessage, extra) {
+  const error = new Error(userMessage);
+  error.code = code;
+  error.userMessage = userMessage;
+  if (extra) Object.assign(error, extra);
+  return error;
+}
+
+export function audioAssistFailureMessage(error) {
+  if (!error) return 'Audio dibantu gagal tanpa alasan yang terbaca.';
+  if (error.userMessage) return error.userMessage;
+  if (error.code === 'unsupported-audio-codec') {
+    const codecs = (error.codecs || []).join('/');
+    return 'Audio ' + (codecs || 'di file ini') +
+      ' belum bisa dibantu di browser.';
+  }
+  return error.message || 'Audio dibantu gagal tanpa alasan yang terbaca.';
+}
+
+// Header yang boleh diteruskan dari deklarasi stream
+// (behaviorHints.proxyHeaders) ke server file lewat proxy kita.
+// Cookie/Authorization dan header hop-by-hop tidak pernah diteruskan,
+// baik dari stream maupun dari klien.
+const PROXY_HEADER_ALLOWLIST = new Set([
+  'referer', 'origin', 'user-agent', 'accept', 'accept-language', 'dnt'
+]);
+
+export function sanitizeProxyHeaders(headers) {
+  const out = {};
+  if (!headers || typeof headers !== 'object') return out;
+  let count = 0;
+  for (const [rawName, rawValue] of Object.entries(headers)) {
+    if (count >= 12) break;
+    const name = String(rawName || '').trim().toLowerCase();
+    const value = String(rawValue == null ? '' : rawValue).trim();
+    if (!name || !value || value.length > 1024) continue;
+    if (/[\r\n]/.test(value)) continue;
+    const custom = /^x-[a-z0-9][a-z0-9-]*$/.test(name) &&
+      !name.startsWith('x-forwarded-') && name !== 'x-real-ip' &&
+      !name.startsWith('x-vercel-') && !name.startsWith('x-joyplay-');
+    if (!PROXY_HEADER_ALLOWLIST.has(name) && !custom) continue;
+    out[name] = value;
+    count++;
+  }
+  return out;
+}
+
+/**
+ * Ambil header khusus yang dinyatakan stream Stremio sendiri:
+ * behaviorHints.proxyHeaders.request (bentuk resmi), bentuk datar
+ * proxyHeaders, atau behaviorHints.headers. Hasilnya sudah disaring
+ * daftar putih; header ini hanya dipakai jalur proxy, bukan direct,
+ * karena browser melarang halaman mengatur Referer/User-Agent.
+ */
+export function streamProxyHeaders(stream) {
+  const hints = (stream && stream.behaviorHints) || {};
+  const declared = hints.proxyHeaders || hints.headers || null;
+  if (!declared || typeof declared !== 'object') return {};
+  const request = declared.request && typeof declared.request === 'object'
+    ? declared.request
+    : declared;
+  return sanitizeProxyHeaders(request);
+}
+
+function encodeProxyHeaders(headers) {
+  const json = JSON.stringify(headers);
+  const bytes = new TextEncoder().encode(json);
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
 function isDubbedText(text) {
   return /\b(dubbed|dubbing|dub)\b/i.test(String(text || ''));
 }
@@ -135,26 +213,48 @@ export function unsupportedAudioCodecs(tracks) {
     A_TRUEHD: 'TrueHD',
     A_DTS: 'DTS',
     A_AC3: 'AC3',
-    A_EAC3: 'EAC3'
+    A_EAC3: 'EAC3',
+    A_AAC: 'AAC',
+    'A_MPEG/L1': 'MP1',
+    'A_MPEG/L2': 'MP2',
+    'A_MPEG/L3': 'MP3',
+    A_VORBIS: 'Vorbis',
+    A_OPUS: 'Opus',
+    A_FLAC: 'FLAC',
+    A_PCM: 'PCM',
+    'A_PCM/INT/LIT': 'PCM',
+    'A_PCM/INT/BIG': 'PCM',
+    'A_PCM/FLOAT/IEEE': 'PCM',
+    'A_MS/ACM': 'ACM'
   };
   const found = [];
   for (const track of tracks || []) {
     if (!track || track.type !== 2 || track.enabled === false) continue;
     const codec = String(track.codec || '');
-    const name = names[codec] || (codec.startsWith('A_AC3/') ? 'AC3' : '');
+    const name = names[codec] ||
+      (codec.startsWith('A_AC3/') ? 'AC3' : '') ||
+      (codec ? codec.replace(/^A_/, '') : '');
     if (name && !found.includes(name)) found.push(name);
   }
   return found;
 }
 
 export function unsupportedAudioError(tracks) {
+  const audioTracks = (tracks || []).filter((track) =>
+    track && track.type === 2 && track.enabled !== false);
+  if (!audioTracks.length) {
+    return assistError('no-audio-track',
+      'File ini tidak punya trek audio, jadi tidak ada yang bisa dibantu.',
+      { codecs: [] });
+  }
   const codecs = unsupportedAudioCodecs(tracks);
-  const error = new Error(
-    'Trek audio yang bisa dibantu tidak ditemukan di file ini' +
-    (codecs.length ? ' (isi file: ' + codecs.join('/') + ').' : '.'));
-  error.code = 'unsupported-audio-codec';
-  error.codecs = codecs;
-  return error;
+  const onlyTrueHd = codecs.length === 1 && codecs[0] === 'TrueHD';
+  return assistError('unsupported-audio-codec',
+    onlyTrueHd
+      ? 'Audio di file ini TrueHD, dan TrueHD belum bisa dibantu di browser.'
+      : 'Trek audio yang bisa dibantu (AC3/EAC3/DTS) tidak ditemukan; ' +
+        'isi file ini ' + (codecs.join('/') || 'codec tidak dikenal') + '.',
+    { codecs });
 }
 
 /**
@@ -267,14 +367,20 @@ export class HttpRangeReader {
   constructor(url, options = {}) {
     this.url = url;
     this.proxyUrl = options.proxyUrl || ('/api/proxy?url=' + encodeURIComponent(url));
+    this.proxyHeaders = sanitizeProxyHeaders(options.proxyHeaders);
     this.chunkSize = options.chunkSize || 2 * 1024 * 1024;
     this.maxChunks = options.maxChunks || 6;
+    this.timeoutMs = options.timeoutMs || 30000;
     this.length = null;
-    this.mode = 'direct';
+    // Stream yang menyatakan header khusus (Referer/User-Agent wajib)
+    // hanya bisa diambil lewat proxy: browser melarang halaman
+    // mengatur header itu pada fetch direct.
+    this.mode = Object.keys(this.proxyHeaders).length ? 'proxy' : 'direct';
     this.cache = new Map();
     this.pending = new Map();
     this.controllers = new Set();
     this.destroyed = false;
+    this.lastDirectError = null;
   }
 
   abortPending() {
@@ -292,7 +398,7 @@ export class HttpRangeReader {
   }
 
   async read(offset, size) {
-    if (this.destroyed) throw new Error('Range reader sudah ditutup.');
+    if (this.destroyed) throw assistError('aborted', 'Unduhan per potongan dibatalkan.');
     if (size <= 0) return new Uint8Array(0);
     if (this.length != null) {
       if (offset >= this.length) return new Uint8Array(0);
@@ -348,13 +454,46 @@ export class HttpRangeReader {
   }
 
   async fetchRange(offset, size) {
+    // Server boleh mengembalikan potongan lebih pendek dari yang
+    // diminta; lanjutkan meminta sisanya sampai ukuran tercapai
+    // atau file benar-benar habis.
+    const parts = [];
+    let got = 0;
+    let guard = 0;
+    while (got < size) {
+      if (++guard > 64) {
+        throw assistError('short-read',
+          'Server file mengirim potongan terlalu pendek berulang kali.');
+      }
+      const part = await this.fetchRangeAttempt(offset + got, size - got);
+      if (!part.length) break;
+      parts.push(part);
+      got += part.length;
+      if (this.length != null && offset + got >= this.length) break;
+    }
+    return concatBytes(parts, got);
+  }
+
+  async fetchRangeAttempt(offset, size) {
     try {
       return await this.fetchRangeOnce(this.mode, offset, size);
     } catch (error) {
+      // Kegagalan direct apa pun (CORS, HTTP 403 hotlink, Range
+      // ditolak, timeout) dicoba sekali lewat proxy, yang bisa
+      // meneruskan header khusus stream. Abort karena reader
+      // ditutup/dibatalkan tidak diulang.
       if (this.mode === 'direct' && !this.destroyed &&
-          (error && (error.name === 'TypeError' || error.rangeUnsupported))) {
+          !(error && error.code === 'aborted')) {
+        this.lastDirectError = error;
         this.mode = 'proxy';
-        return this.fetchRangeOnce('proxy', offset, size);
+        try {
+          return await this.fetchRangeOnce('proxy', offset, size);
+        } catch (proxyError) {
+          if (proxyError && !proxyError.directError) {
+            proxyError.directError = error;
+          }
+          throw proxyError;
+        }
       }
       throw error;
     }
@@ -363,36 +502,139 @@ export class HttpRangeReader {
   async fetchRangeOnce(mode, offset, size) {
     const controller = new AbortController();
     this.controllers.add(controller);
-    const timer = setTimeout(() => controller.abort(), 30000);
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, this.timeoutMs);
+    const via = mode === 'proxy' ? 'lewat proxy' : 'langsung';
     try {
       const target = mode === 'proxy' ? this.proxyUrl : this.url;
-      const response = await fetch(target, {
-        method: 'GET',
-        headers: { Range: `bytes=${offset}-${offset + size - 1}` },
-        signal: controller.signal,
-        credentials: mode === 'proxy' ? 'same-origin' : 'omit',
-        cache: 'no-store'
-      });
+      const headers = { Range: `bytes=${offset}-${offset + size - 1}` };
+      if (mode === 'proxy' && Object.keys(this.proxyHeaders).length) {
+        headers['X-Joyplay-Proxy-Headers'] = encodeProxyHeaders(this.proxyHeaders);
+      }
+      let response;
+      try {
+        response = await fetch(target, {
+          method: 'GET',
+          headers,
+          signal: controller.signal,
+          credentials: mode === 'proxy' ? 'same-origin' : 'omit',
+          cache: 'no-store'
+        });
+      } catch (error) {
+        if (timedOut) {
+          throw assistError('timeout',
+            'Unduhan per potongan ' + via + ' timeout setelah ' +
+            Math.round(this.timeoutMs / 1000) + ' detik.',
+            { mode });
+        }
+        if (error && error.name === 'AbortError') {
+          throw assistError('aborted', 'Unduhan per potongan dibatalkan.', { mode });
+        }
+        throw assistError('network',
+          mode === 'proxy'
+            ? 'Proxy gagal mengambil file dari server (jaringan/CORS).'
+            : 'Browser gagal mengambil file langsung (jaringan/CORS).',
+          { mode, cause: error });
+      }
 
       if (response.status === 416) {
         const range = response.headers.get('content-range') || '';
         const match = /\/(\d+)\s*$/.exec(range);
         if (match) this.length = Number(match[1]);
+        if (offset === 0) {
+          throw assistError('range-unsatisfiable',
+            'Server file menolak unduhan per potongan (HTTP 416).',
+            { mode, status: 416 });
+        }
         return new Uint8Array(0);
       }
       if (!response.ok && response.status !== 206) {
-        throw new Error('Server file menolak unduhan per potongan (HTTP ' + response.status + ').');
+        const proxyCode = response.headers.get('x-joyplay-error-code') || '';
+        let detail = '';
+        try {
+          const text = await response.text();
+          const parsed = JSON.parse(text);
+          if (parsed && parsed.error) detail = String(parsed.error);
+        } catch (e) { /* body bukan JSON, abaikan */ }
+        if (proxyCode === 'range-unsupported') {
+          throw assistError('range-unsupported',
+            'Server file tidak mendukung unduhan per potongan (Range), ' +
+            'jadi audio tidak bisa dibongkar dari file ini.',
+            { mode, status: response.status, rangeUnsupported: true });
+        }
+        if (proxyCode === 'upstream-timeout') {
+          throw assistError('timeout',
+            'Server file tidak menjawab unduhan per potongan (timeout lewat proxy).',
+            { mode, status: response.status });
+        }
+        throw assistError('upstream-http',
+          'Server file menolak unduhan per potongan ' + via +
+          ' (HTTP ' + response.status + ')' +
+          (detail && mode === 'proxy' ? ': ' + detail : '') + '.',
+          { mode, status: response.status });
+      }
+
+      const readBody = async () => {
+        try {
+          return new Uint8Array(await response.arrayBuffer());
+        } catch (error) {
+          if (timedOut) {
+            throw assistError('timeout',
+              'Unduhan per potongan ' + via + ' timeout setelah ' +
+              Math.round(this.timeoutMs / 1000) + ' detik.',
+              { mode });
+          }
+          if (error && error.name === 'AbortError') {
+            throw assistError('aborted', 'Unduhan per potongan dibatalkan.', { mode });
+          }
+          throw assistError('network',
+            'Koneksi putus saat mengunduh potongan file ' + via + '.',
+            { mode, cause: error });
+        }
+      };
+
+      const contentType = (response.headers.get('content-type') || '').toLowerCase();
+      if (contentType.includes('text/html')) {
+        try { await response.body?.cancel(); } catch (e) { /* abaikan */ }
+        throw assistError('upstream-html',
+          'Server file mengembalikan halaman web, bukan file film ' +
+          '(tautan mungkin kedaluwarsa atau butuh header khusus).',
+          { mode, status: response.status });
       }
 
       const contentRange = response.headers.get('content-range') || '';
       const rangeMatch = /^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i.exec(contentRange);
-      if (response.status === 206 && rangeMatch) {
-        const start = Number(rangeMatch[1]);
-        if (start !== offset) {
-          throw new Error('Server file mengembalikan potongan pada posisi yang salah.');
+      if (response.status === 206) {
+        if (!rangeMatch) {
+          try { await response.body?.cancel(); } catch (e) { /* abaikan */ }
+          throw assistError('range-mismatch',
+            'Server file membalas potongan tanpa Content-Range yang valid.',
+            { mode, status: 206 });
         }
-        if (rangeMatch[3] !== '*') this.length = Number(rangeMatch[3]);
-        const buffer = new Uint8Array(await response.arrayBuffer());
+        const start = Number(rangeMatch[1]);
+        const end = Number(rangeMatch[2]);
+        if (start !== offset || end < start) {
+          try { await response.body?.cancel(); } catch (e) { /* abaikan */ }
+          throw assistError('range-mismatch',
+            'Server file mengembalikan potongan pada posisi yang salah ' +
+            '(diminta byte ' + offset + ', dibalas ' + start + ').',
+            { mode, status: 206 });
+        }
+        if (rangeMatch[3] !== '*') {
+          const total = Number(rangeMatch[3]);
+          if (this.length != null && total !== this.length) {
+            try { await response.body?.cancel(); } catch (e) { /* abaikan */ }
+            throw assistError('range-mismatch',
+              'Ukuran file berubah di tengah unduhan (' + this.length +
+              ' menjadi ' + total + ' byte).',
+              { mode, status: 206 });
+          }
+          this.length = total;
+        }
+        const buffer = await readBody();
         return buffer.subarray(0, size);
       }
 
@@ -401,13 +643,14 @@ export class HttpRangeReader {
       const contentLength = Number(response.headers.get('content-length')) || 0;
       if (contentLength && contentLength <= 32 * 1024 * 1024) {
         this.length = contentLength;
-        const buffer = new Uint8Array(await response.arrayBuffer());
+        const buffer = await readBody();
         return buffer.subarray(offset, offset + size);
       }
       try { await response.body?.cancel(); } catch (e) { /* abaikan */ }
-      const error = new Error('Server file tidak mendukung unduhan per potongan (Range).');
-      error.rangeUnsupported = true;
-      throw error;
+      throw assistError('range-unsupported',
+        'Server file tidak mendukung unduhan per potongan (Range), ' +
+        'jadi audio tidak bisa dibongkar dari file ini.',
+        { mode, status: response.status, rangeUnsupported: true });
     } finally {
       clearTimeout(timer);
       this.controllers.delete(controller);
@@ -510,9 +753,9 @@ export class MatroskaDemuxer {
   }
 
   async readValue(element) {
-    if (element.size < 0) throw new Error('Elemen Matroska tanpa ukuran tidak didukung di sini.');
+    if (element.size < 0) throw assistError('mkv-parse', 'Struktur MKV file ini tidak bisa dibaca (elemen tanpa ukuran).');
     if (element.size > 16 * 1024 * 1024) {
-      throw new Error('Metadata Matroska terlalu besar.');
+      throw assistError('mkv-parse', 'Metadata MKV file ini terlalu besar untuk dibaca.');
     }
     return this.reader.read(element.dataStart, element.size);
   }
@@ -521,7 +764,7 @@ export class MatroskaDemuxer {
     let offset = start;
     let guard = 0;
     while (end == null || offset < end) {
-      if (++guard > 200000) throw new Error('Struktur Matroska terlalu rumit.');
+      if (++guard > 200000) throw assistError('mkv-parse', 'Struktur MKV file ini terlalu rumit untuk dibaca.');
       const element = await this.readHeader(offset, end);
       if (!element) break;
       const next = await handler(element);
@@ -542,12 +785,12 @@ export class MatroskaDemuxer {
     if (this.initialized) return this;
     const ebml = await this.readHeader(0, null);
     if (!ebml || ebml.id !== ID.EBML) {
-      throw new Error('File ini bukan Matroska/MKV yang valid.');
+      throw assistError('not-mkv', 'File dari server ini bukan MKV, jadi trek audionya tidak bisa dibongkar.');
     }
     const segmentOffset = ebml.end;
     const segment = await this.readHeader(segmentOffset, null);
     if (!segment || segment.id !== ID.Segment) {
-      throw new Error('Segment Matroska tidak ditemukan.');
+      throw assistError('not-mkv', 'File dari server ini bukan MKV yang valid (segment tidak ditemukan).');
     }
     this.segmentDataStart = segment.dataStart;
     this.segmentEnd = segment.unknownSize
@@ -593,10 +836,10 @@ export class MatroskaDemuxer {
     }
 
     if (!this.tracks.length) {
-      throw new Error('Daftar trek Matroska tidak ditemukan.');
+      throw assistError('no-tracks', 'Daftar trek di file MKV ini tidak ditemukan.');
     }
     if (this.firstClusterOffset == null) {
-      throw new Error('Cluster media Matroska tidak ditemukan.');
+      throw assistError('no-cluster', 'Isi media di file MKV ini tidak ditemukan.');
     }
     this.initialized = true;
     return this;
@@ -869,7 +1112,7 @@ export class MatroskaDemuxer {
   async *frames(track, startTime = 0, options = {}) {
     await this.init();
     if (track.compression != null && track.compression !== 0) {
-      throw new Error('Trek audio Matroska terkompresi tidak didukung prototipe ini.');
+      throw assistError('track-compressed', 'Trek audio di file ini terkompresi dan belum bisa dibantu.');
     }
     const shouldStop = options.shouldStop || (() => false);
     const start = this.findStartCluster(startTime, track.number);
@@ -878,7 +1121,7 @@ export class MatroskaDemuxer {
 
     while (offset != null && (this.segmentEnd == null || offset < this.segmentEnd)) {
       if (shouldStop()) return;
-      if (++guard > 100000) throw new Error('Terlalu banyak cluster Matroska.');
+      if (++guard > 100000) throw assistError('mkv-parse', 'Struktur MKV file ini terlalu rumit untuk dibaca.');
       const element = await this.readHeader(offset, this.segmentEnd);
       if (!element) return;
 
@@ -899,7 +1142,7 @@ export class MatroskaDemuxer {
         let childGuard = 0;
         while (clusterEnd == null || childOffset < clusterEnd) {
           if (shouldStop()) return;
-          if (++childGuard > 500000) throw new Error('Cluster Matroska terlalu rumit.');
+          if (++childGuard > 500000) throw assistError('mkv-parse', 'Struktur MKV file ini terlalu rumit untuk dibaca.');
           const child = await demuxer.readHeader(childOffset, clusterEnd);
           if (!child) {
             nextOffset = clusterEnd;
@@ -916,7 +1159,7 @@ export class MatroskaDemuxer {
             clusterTime = demuxer.ticksToSeconds(bytesToUint(await demuxer.readValue(child)));
           } else if (child.id === ID.SimpleBlock) {
             if (child.size > 8 * 1024 * 1024) {
-              throw new Error('Blok audio Matroska terlalu besar.');
+              throw assistError('mkv-parse', 'Blok audio di file MKV ini terlalu besar untuk dibaca.');
             }
             const bytes = await demuxer.readValue(child);
             queued.push(...demuxer.parseBlockFrames(bytes, clusterTime, track, 0));
@@ -970,6 +1213,8 @@ export class AudioAssist {
     this.onStatus = options.onStatus || (() => {});
     this.onError = options.onError || (() => {});
     this.proxyUrl = options.proxyUrl;
+    this.proxyHeaders = sanitizeProxyHeaders(options.proxyHeaders);
+    this.failure = null;
     this.state = 'idle';
     this.generation = 0;
     this.reader = null;
@@ -1004,7 +1249,10 @@ export class AudioAssist {
     if (this.destroyed || this.disabled || this.state === 'loading' || this.state === 'active') return;
     this.setStatus('loading');
     try {
-      this.reader = new HttpRangeReader(this.url, { proxyUrl: this.proxyUrl });
+      this.reader = new HttpRangeReader(this.url, {
+        proxyUrl: this.proxyUrl,
+        proxyHeaders: this.proxyHeaders
+      });
       this.demuxer = new MatroskaDemuxer(this.reader);
       await this.demuxer.init();
       this.track = chooseAudioTrack(this.demuxer.tracks, this.prefs);
@@ -1015,12 +1263,18 @@ export class AudioAssist {
         // player bisa menyebut codec-nya dengan benar.
         throw unsupportedAudioError(this.demuxer.tracks);
       }
-      const module = this.track.codec === 'A_DTS'
-        ? await import('./vendor/decode-dts/decode-dts.js?v=20261224-3')
-        : await import('./vendor/decode-eac3/decode-eac3.js?v=20261224-3');
+      let module;
+      try {
+        module = this.track.codec === 'A_DTS'
+          ? await import('./vendor/decode-dts/decode-dts.js?v=20261224-4')
+          : await import('./vendor/decode-eac3/decode-eac3.js?v=20261224-4');
+      } catch (error) {
+        throw assistError('decoder-load',
+          'Dekoder audio gagal dimuat di browser ini.', { cause: error });
+      }
       this.decoderFactory = module.decoder;
       const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-      if (!AudioContextClass) throw new Error('Web Audio API tidak tersedia di browser ini.');
+      if (!AudioContextClass) throw assistError('webaudio-unavailable', 'Web Audio API tidak tersedia di browser ini.');
       this.audioContext = new AudioContextClass({ latencyHint: 'interactive' });
       this.gain = this.audioContext.createGain();
       this.gain.gain.value = this.muted ? 0 : this.volume;
@@ -1065,7 +1319,8 @@ export class AudioAssist {
       if (this.destroyed || this.disabled || this.failed) return;
       if (!this.scheduledUntil && !this.video.paused && !this.video.ended &&
           this.video.currentTime > 2) {
-        this.fail(new Error('Audio dibantu tidak menghasilkan suara dalam 30 detik.'));
+        this.fail(assistError('no-sound-timeout',
+          'Audio dibantu tidak menghasilkan suara dalam 30 detik.'));
       }
     }, 30000);
   }
@@ -1203,7 +1458,7 @@ export class AudioAssist {
       if (!scheduledAny && !this.video.paused &&
           frame.timestamp + frame.duration < this.video.currentTime - 0.35) {
         if (++consecutiveSkips > 2000) {
-          throw new Error('Posisi audio tidak mengejar posisi video.');
+          throw assistError('sync-failed', 'Posisi audio yang dibantu tidak mengejar posisi video.');
         }
         continue;
       }
@@ -1216,7 +1471,13 @@ export class AudioAssist {
       }
       if (generation !== this.generation) return;
 
-      const decoded = this.decoder.decode(frame.data);
+      let decoded;
+      try {
+        decoded = this.decoder.decode(frame.data);
+      } catch (error) {
+        throw assistError('decode-failed',
+          'Dekoder gagal membaca trek audio file ini.', { cause: error });
+      }
       if (!decoded || !decoded.channelData || !decoded.channelData.length ||
           !decoded.channelData[0].length) {
         continue;
@@ -1226,7 +1487,7 @@ export class AudioAssist {
 
     if (generation === this.generation && !scheduledAny &&
         !this.video.ended && this.video.currentTime > 1) {
-      throw new Error('Audio yang dibantu tidak ditemukan pada posisi ini.');
+      throw assistError('no-audio-frames', 'Audio yang dibantu tidak ditemukan pada posisi ini.');
     }
   }
 
@@ -1304,6 +1565,7 @@ export class AudioAssist {
   fail(error) {
     if (this.destroyed || this.disabled || this.failed) return;
     this.failed = true;
+    this.failure = error || null;
     this.generation++;
     clearInterval(this.driftTimer);
     clearTimeout(this.seekTimer);

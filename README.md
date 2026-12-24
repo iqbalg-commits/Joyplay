@@ -157,9 +157,16 @@ otomatis jadi serverless function).
   Server AAC yang benar-benar bunyi tidak di-probe. Host file harus
   mendukung unduhan per potongan (HTTP Range), langsung atau lewat
   `api/proxy.js`; karena audio dan video berselang-seling di dalam
-  MKV, unduhan bisa bertambah dibanding putar biasa. Ini prototipe:
-  sinkron di HP pemilik dan dukungan Range server aslinya masih
-  perlu dibuktikan lewat uji putar nyata.
+  MKV, unduhan bisa bertambah dibanding putar biasa. Header khusus
+  yang dinyatakan stream sendiri (`behaviorHints.proxyHeaders`,
+  mis. Referer/User-Agent wajib) diteruskan ke unduhan potongan
+  lewat proxy setelah disaring daftar putih (Cookie/Authorization
+  tidak pernah diteruskan). Bila probe/bantuan gagal, toast dan
+  pill di player menyebut alasan spesifiknya (Range ditolak,
+  HTTP upstream, file bukan MKV, codec isi file, TrueHD, timeout),
+  bukan pesan bisu generik. Ini prototipe: sinkron di HP pemilik
+  dan dukungan Range server aslinya masih perlu dibuktikan lewat
+  uji putar nyata.
 - MKV/HEVC tertentu bisa gagal di browser walaupun jalan di
   aplikasi TV; bila videonya nyatanya jalan di perangkat itu tapi
   bisu, probe bantuan audio tetap dicoba.

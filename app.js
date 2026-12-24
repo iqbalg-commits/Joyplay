@@ -50,12 +50,13 @@
   }
 
   var toastTimer = null;
-  function toast(message) {
+  function toast(message, durationMs) {
     var el = document.getElementById('toast');
     el.textContent = message;
     el.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { el.classList.remove('show'); }, 3200);
+    toastTimer = setTimeout(function () { el.classList.remove('show'); },
+      durationMs || 3200);
   }
 
   /* ---------------- URL manifest & base ---------------- */
@@ -3302,6 +3303,9 @@
     var audioAssistState = needsAssist ? 'loading' : 'off';
     var audioAssistAttempted = needsAssist;
     var audioAssistStartSeq = 0;
+    // Alasan kegagalan probe/bantuan terakhir {code, message, at},
+    // supaya sebabnya selalu bisa ditunjukkan, bukan toast bisu generik.
+    var audioAssistFailure = null;
     var silenceCheckDone = false;
     var silenceTimer = null;
     var desiredVolume = 1;
@@ -3417,20 +3421,28 @@
       if (audioAssistState === 'failed' || audioAssistState === 'off') return;
       audioAssistState = 'failed';
       audioAssist = null;
-      if (assistPill) assistPill.hidden = true;
-      applyVolume();
-      if (error && error.code === 'unsupported-audio-codec') {
-        var codecs = (error.codecs || []).join('/');
-        toast('Audio ' + (codecs || 'di file ini') +
-          ' belum bisa dibantu di browser. Video tetap jalan; ' +
-          'pilih server AAC atau berlabel Audio dibantu ya.');
-      } else {
-        toast(probe
-          ? 'Stream ini bisu di browser (codec audio tidak didukung). ' +
-            'Kembali dan pilih server AAC/HLS ya.'
-          : 'Audio dibantu gagal untuk server ini. Video tetap jalan; ' +
-            'kalau bisu, kembali dan pilih server AAC/HLS ya.');
+      var reason = (error && (error.userMessage || error.message)) ||
+        'Audio dibantu gagal tanpa alasan yang terbaca.';
+      audioAssistFailure = {
+        code: (error && error.code) || 'unknown',
+        message: reason,
+        status: (error && error.status) || null,
+        probe: !!probe,
+        at: Date.now()
+      };
+      if (assistPill) {
+        assistPill.hidden = false;
+        assistPill.classList.add('failed');
+        assistPill.dataset.failureCode = audioAssistFailure.code;
+        var offBtn = document.getElementById('audio-assist-off');
+        if (offBtn) offBtn.hidden = true;
       }
+      if (assistText) {
+        assistText.textContent = 'Audio dibantu gagal: ' + reason;
+      }
+      applyVolume();
+      toast(reason + ' Video tetap jalan; ' +
+        'pilih server AAC/HLS atau berlabel Audio dibantu ya.', 9000);
       showControls();
     }
 
@@ -3448,20 +3460,29 @@
         return;
       }
       audioAssistAttempted = true;
+      audioAssistFailure = null;
       var startSeq = ++audioAssistStartSeq;
       audioAssistState = probe ? 'probing' : 'loading';
       assistText.textContent = probe
         ? 'Memeriksa audio…'
         : 'Menyiapkan audio dibantu…';
       assistPill.hidden = false;
+      assistPill.classList.remove('failed');
+      delete assistPill.dataset.failureCode;
+      var startOffBtn = document.getElementById('audio-assist-off');
+      if (startOffBtn) startOffBtn.hidden = false;
       applyVolume();
-      import('./audio-assist.js?v=20261224-3').then(function (mod) {
+      import('./audio-assist.js?v=20261224-4').then(function (mod) {
         if (seq !== renderSeq || startSeq !== audioAssistStartSeq ||
             (audioAssistState !== 'loading' && audioAssistState !== 'probing')) return null;
         audioAssist = new mod.AudioAssist({
           video: video,
           url: stream.url,
           prefs: audioPrefs(),
+          // Header khusus yang dinyatakan stream sendiri
+          // (behaviorHints.proxyHeaders) diteruskan ke unduhan
+          // potongan lewat proxy; disaring daftar putih di modul.
+          proxyHeaders: mod.streamProxyHeaders(stream),
           onStatus: function (state, detail) {
             if (seq !== renderSeq || startSeq !== audioAssistStartSeq) return;
             if (state === 'active') {
@@ -3486,9 +3507,12 @@
         });
         audioAssist.setVolume(desiredVolume, desiredMuted);
         return audioAssist.start();
-      }).catch(function () {
+      }).catch(function (error) {
         if (seq === renderSeq && startSeq === audioAssistStartSeq) {
-          assistFailed(probe);
+          assistFailed(probe, error && error.code ? error : {
+            code: 'decoder-load',
+            userMessage: 'Modul bantuan audio gagal dimuat di browser ini.'
+          });
         }
       });
     }
