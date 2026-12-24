@@ -367,6 +367,7 @@
 
   var DEFAULT_SETTINGS = {
     spotlight: true,
+    onlyPlayableStreams: true,
     subtitlePrimary: 'ind',
     subtitleSecondary: '',
     subtitleOnlyPreferred: false,
@@ -466,10 +467,12 @@
 
   function streamAudioCodec(text) {
     var lower = String(text || '').toLowerCase();
-    if (/\b(dts|dts-hd|truehd|atmos)\b/.test(lower)) return 'dts';
-    if (/\b(eac3|e-ac-3|ddp|dd\+|dolby digital plus)\b/.test(lower)) return 'eac3';
-    if (/\b(ac3|ac-3|dd5|dolby digital)\b/.test(lower)) return 'ac3';
-    if (/\baac\b/.test(lower)) return 'aac';
+    // Label file sering menempelkan kanal ke codec (DDP5.1, AAC2.0),
+    // jadi pola harus menerima akhiran 5.1/7.1/2.0 tanpa spasi.
+    if (/\b(dts(?:-hd)?(?:5\.1|7\.1)?|truehd|atmos)\b/.test(lower)) return 'dts';
+    if (/\b(e-?ac-?3|ddp(?:5\.1|7\.1|5|7)?|dd\+|dolby digital plus)\b/.test(lower)) return 'eac3';
+    if (/\b(ac-?3|dd(?:5\.1|7\.1|5|7)|dolby digital)\b/.test(lower)) return 'ac3';
+    if (/\baac(?:2\.0|5\.1|2|5)?\b/.test(lower)) return 'aac';
     if (/\b(mp3|opus)\b/.test(lower)) return 'aac';
     return '';
   }
@@ -511,6 +514,120 @@
     }).sort(function (a, b) {
       return b.score - a.score || a.i - b.i;
     }).map(function (entry) { return entry.stream; });
+  }
+
+  /* Klasifikasi bisa-tidaknya stream diputar di browser ini.
+     Konservatif: sembunyikan hanya atas bukti positif tidak bisa
+     diputar. Metadata kosong bukan bukti, jadi tetap tampil
+     berlabel peringatan. HEVC dan AC3/EAC3/DTS diuji ke kemampuan
+     browser ini sendiri, bukan ditebak. */
+  var videoCodecSupport = {};
+  function browserCanDecodeVideo(codec) {
+    if (codec in videoCodecSupport) return videoCodecSupport[codec];
+    var mimes = codec === 'hevc'
+      ? ['video/mp4; codecs="hvc1.1.6.L93.B0"',
+         'video/mp4; codecs="hev1.1.6.L93.B0"',
+         'video/mp4; codecs="hvc1"']
+      : ['video/mp4; codecs="avc1.640028"'];
+    var ok = false;
+    try {
+      ok = !!(window.MediaSource && mimes.some(function (mime) {
+        return MediaSource.isTypeSupported(mime);
+      }));
+    } catch (e) { ok = false; }
+    if (!ok) {
+      try {
+        var probe = document.createElement('video');
+        ok = mimes.some(function (mime) {
+          var verdict = probe.canPlayType(mime);
+          return verdict === 'probably' || verdict === 'maybe';
+        });
+      } catch (e) { ok = false; }
+    }
+    videoCodecSupport[codec] = ok;
+    return ok;
+  }
+
+  var streamCapsCache = null;
+  function browserStreamCaps() {
+    if (!streamCapsCache) {
+      streamCapsCache = {
+        hevc: browserCanDecodeVideo('hevc'),
+        ac3: browserCanDecodeAudio('ac3'),
+        eac3: browserCanDecodeAudio('eac3'),
+        dts: browserCanDecodeAudio('dts')
+      };
+    }
+    return streamCapsCache;
+  }
+
+  function onlyPlayableEnabled() {
+    return settings().onlyPlayableStreams !== false;
+  }
+
+  // caps opsional untuk pengujian: { hevc, ac3, eac3, dts } boolean.
+  function classifyStream(stream, caps) {
+    stream = stream || {};
+    caps = caps || browserStreamCaps();
+    var hints = stream.behaviorHints || {};
+    var url = String(stream.url || '');
+    var text = ((stream.name || '') + ' ' + (stream.description || '') + ' ' +
+      (stream.title || '') + ' ' + (hints.filename || '')).toLowerCase();
+
+    function unplayable(reason) {
+      return { category: 'unplayable', label: 'Tidak bisa diputar di browser', reason: reason };
+    }
+    function playable(label, reason) {
+      return { category: 'playable', label: label, reason: reason };
+    }
+    function unknown(reason) {
+      return { category: 'unknown', label: 'Belum tentu bisa diputar', reason: reason };
+    }
+
+    if (!url) {
+      if (stream.externalUrl) return unplayable('tautan eksternal saja');
+      if (stream.infoHash) return unplayable('torrent tanpa tautan langsung');
+      return unplayable('tidak ada tautan putar langsung');
+    }
+    if (hints.notWebReady) return unplayable('add-on menandai tidak siap web');
+    if (stream.ytId || /(^|\.)youtube\.com\/|(^|\.)youtu\.be\//i.test(url)) {
+      return unplayable('YouTube');
+    }
+
+    var urlPath = url.split(/[?#]/)[0];
+    try { urlPath = decodeURIComponent(urlPath); } catch (e) { /* biarkan apa adanya */ }
+    var scan = text + ' ' + urlPath.toLowerCase();
+
+    var extMatch = urlPath.toLowerCase().match(/\.([a-z0-9]{2,4})$/);
+    var container = extMatch ? extMatch[1] : '';
+    if (!container) {
+      var labelExt = text.match(/\.(mkv|mp4|webm|avi|wmv|mpd|mov|m4v|m3u8)\b/);
+      container = labelExt ? labelExt[1] : '';
+    }
+    var isHls = container === 'm3u8' || /\.m3u8(\?|#|$)/i.test(url) ||
+      /\bhls\b/.test(text);
+
+    if (container === 'avi' || container === 'wmv' || container === 'mpd') {
+      return unplayable('kontainer ' + container.toUpperCase());
+    }
+
+    var videoHevc = /\b(hevc|h\.?265|x265)\b/.test(scan);
+    var videoH264 = /\b(h\.?264|x264|avc)\b/.test(scan);
+    var audio = streamAudioCodec(scan);
+
+    if (videoHevc && !caps.hevc) return unplayable('video HEVC/x265');
+    if ((audio === 'ac3' || audio === 'eac3' || audio === 'dts') && !caps[audio]) {
+      return unplayable('audio ' + audio.toUpperCase());
+    }
+
+    if (isHls) return playable('HLS', 'stream HLS');
+    if (container === 'mp4' || container === 'webm') {
+      return playable('File langsung', 'kontainer ' + container.toUpperCase());
+    }
+    if (audio === 'aac' && (videoH264 || (videoHevc && caps.hevc))) {
+      return playable('File langsung', 'video dan audio AAC ramah browser');
+    }
+    return unknown('format/codec tidak terbaca dari label');
   }
 
   // Pilih trek audio sesuai pilihan dubbing. 'original' = trek yang
@@ -1838,10 +1955,24 @@
         ? '<p class="server-subtitle">' + esc(state.subheading) + '</p>'
         : '') +
       '<p class="page-sub">Pilih server untuk mulai memutar.</p>' +
+      '<div class="server-filter" id="server-filter">' +
+      '<label class="setting-row setting-switch-row server-filter-row" for="only-playable-streams">' +
+      '<span class="setting-text"><span class="setting-label">Hanya yang bisa diputar di browser</span>' +
+      '<span class="setting-desc" id="server-filter-desc">' +
+      'Server HLS dan file yang ramah browser saja yang ditampilkan.</span></span>' +
+      '<input type="checkbox" class="switch-input" id="only-playable-streams"' +
+      (onlyPlayableEnabled() ? ' checked' : '') + '>' +
+      '<span class="switch" aria-hidden="true"></span></label>' +
+      '<p class="server-filter-notice" id="server-filter-notice" hidden></p>' +
+      '</div>' +
       '<div id="streams" class="server-streams"></div>' +
       '</section>';
     document.getElementById('server-back').addEventListener('click', function () {
       location.hash = state.backHash;
+    });
+    document.getElementById('only-playable-streams').addEventListener('change', function (event) {
+      updateSettings({ onlyPlayableStreams: event.target.checked });
+      renderStreamGroups();
     });
     loadStreams(state.type, state.videoId, {
       title: state.title,
@@ -2119,6 +2250,8 @@
 
     var providers = addons.filter(function (a) { return supports(a, 'stream', type, videoId); });
     if (!providers.length) {
+      var filterBar = document.getElementById('server-filter');
+      if (filterBar) filterBar.hidden = true;
       container.innerHTML =
         '<div class="empty-state"><h2>Tidak ada stream ditemukan</h2>' +
         '<p>Judul ini belum bisa diputar karena belum ada add-on stream yang terpasang. ' +
@@ -2130,115 +2263,174 @@
     var cacheKey = type + '/' + videoId;
     var picker = (serverPickerState && serverPickerState.type === type &&
       serverPickerState.videoId === videoId) ? serverPickerState : null;
+    if (picker) picker.context = context;
     if (picker && picker.streamCache && picker.streamCache.key === cacheKey) {
       // Kembali dari player: pakai hasil yang sudah dimuat, tanpa refresh.
-      container.innerHTML = picker.streamCache.groups.filter(Boolean).map(function (group) {
-        var inner;
-        if (group.error) {
-          inner = '<p class="inline-error">Add-on ini tidak terjangkau saat memuat stream.</p>';
-        } else if (!group.streams.length) {
-          inner = '<p class="inline-note">Tidak ada stream dari add-on ini untuk judul ini.</p>';
-        } else {
-          inner = '<div class="stream-list">' + group.streams.map(function (stream) {
-            return streamItemHTML(stream, type, videoId, context, group.addonUrl);
-          }).join('') + '</div>';
-        }
-        return '<div class="stream-group"><h3 class="stream-group-head">' +
-          esc(group.name) + '</h3>' + inner + '</div>';
-      }).join('');
-      bindStreamButtons(container);
-      if (picker.restoreLastStream) {
-        picker.restoreLastStream = false;
-        requestAnimationFrame(function () {
-          window.scrollTo(0, picker.scrollY || 0);
-        });
-      }
+      // Keadaan sakelar filter ikut dari pengaturan tersimpan.
+      renderStreamGroups();
       return;
     }
-    if (picker) picker.streamCache = { key: cacheKey, groups: [] };
-
-    container.innerHTML = providers.map(function (addon, i) {
-      return '<div class="stream-group" data-stream-group="' + i + '">' +
-        '<h3 class="stream-group-head">' + esc(addon.manifest.name) + '</h3>' +
-        '<p class="inline-note">Memuat stream…</p></div>';
-    }).join('');
-
-    var pending = providers.length;
-    var totalStreams = 0;
-    var failedProviders = 0;
-    function finishProvider() {
-      pending -= 1;
-      if (pending > 0 || totalStreams > 0) return;
-      container.innerHTML =
-        '<div class="empty-state"><h2>Tidak ada stream ditemukan</h2>' +
-        '<p>' + (failedProviders
-          ? 'Add-on stream tidak terjangkau atau tidak menyediakan stream untuk judul ini. '
-          : 'Add-on stream yang terpasang tidak menyediakan stream untuk judul ini. ') +
-        'Coba pasang add-on stream lain di halaman Add-on, lalu kembali ke sini.</p>' +
-        '<a class="btn btn-primary" href="#/addons">Ke halaman Add-on</a></div>';
+    if (picker) {
+      picker.streamCache = {
+        key: cacheKey,
+        groups: providers.map(function (addon) {
+          return {
+            name: addon.manifest.name, addonUrl: addon.manifestUrl,
+            streams: null, error: false, loading: true
+          };
+        })
+      };
     }
+    renderStreamGroups();
 
     providers.forEach(function (addon, i) {
       var url = baseOf(addon.manifestUrl) + '/stream/' + type + '/' + videoId + '.json';
       fetchJSON(url).then(function (data) {
         if (mySeq !== streamsSeq || viewSeq !== renderSeq) return;
-        var groupEl = container.querySelector('[data-stream-group="' + i + '"]');
-        if (!groupEl) return;
-        var streams = sortStreamsByAudio((data && data.streams) || []);
-        if (picker && picker.streamCache) {
-          picker.streamCache.groups[i] = {
-            name: addon.manifest.name, addonUrl: addon.manifestUrl,
-            streams: streams, error: false
-          };
+        if (picker && picker.streamCache && picker.streamCache.groups[i]) {
+          picker.streamCache.groups[i].streams =
+            sortStreamsByAudio((data && data.streams) || []);
+          picker.streamCache.groups[i].loading = false;
         }
-        totalStreams += streams.length;
-        if (!streams.length) {
-          groupEl.innerHTML =
-            '<h3 class="stream-group-head">' + esc(addon.manifest.name) + '</h3>' +
-            '<p class="inline-note">Tidak ada stream dari add-on ini untuk judul ini.</p>';
-          finishProvider();
-          return;
-        }
-        groupEl.innerHTML =
-          '<h3 class="stream-group-head">' + esc(addon.manifest.name) + '</h3>' +
-          '<div class="stream-list">' +
-          streams.map(function (s) { return streamItemHTML(s, type, videoId, context, addon.manifestUrl); }).join('') +
-          '</div>';
-        bindStreamButtons(groupEl);
-        if (serverPickerState && serverPickerState.restoreLastStream) {
-          var lastEl = container.querySelector('.stream-item.last-selected');
-          if (lastEl) {
-            serverPickerState.restoreLastStream = false;
-            setTimeout(function () {
-              lastEl.scrollIntoView({ block: 'center', behavior: 'smooth' });
-            }, 50);
-          }
-        }
-        finishProvider();
+        renderStreamGroups();
       }).catch(function () {
         if (mySeq !== streamsSeq || viewSeq !== renderSeq) return;
-        var groupEl = container.querySelector('[data-stream-group="' + i + '"]');
-        if (!groupEl) return;
-        failedProviders += 1;
-        if (picker && picker.streamCache) {
-          picker.streamCache.groups[i] = {
-            name: addon.manifest.name, addonUrl: addon.manifestUrl,
-            streams: [], error: true
-          };
+        if (picker && picker.streamCache && picker.streamCache.groups[i]) {
+          picker.streamCache.groups[i].streams = [];
+          picker.streamCache.groups[i].error = true;
+          picker.streamCache.groups[i].loading = false;
         }
-        groupEl.innerHTML =
-          '<h3 class="stream-group-head">' + esc(addon.manifest.name) + '</h3>' +
-          '<p class="inline-error">Add-on ini tidak terjangkau saat memuat stream.</p>';
-        finishProvider();
+        renderStreamGroups();
       });
     });
   }
 
-  function streamItemHTML(stream, type, videoId, context, addonUrl) {
+  // Render daftar server dari state tersimpan. Filter hanya menyembunyikan
+  // stream yang terbukti tidak bisa diputar di browser ini; pengaman
+  // daftar kosong menampilkan semuanya bila filter akan mengosongkan daftar.
+  function renderStreamGroups() {
+    var container = document.getElementById('streams');
+    var picker = serverPickerState;
+    if (!container || !picker || !picker.streamCache) return;
+    var groups = picker.streamCache.groups || [];
+    var context = picker.context || {
+      title: picker.title, meta: picker.meta, episode: picker.episode
+    };
+    var filterOn = onlyPlayableEnabled();
+    var caps = browserStreamCaps();
+    var total = 0;
+    var hidden = 0;
+    var visible = 0;
+    var anyError = false;
+    var allLoaded = true;
+
+    var classified = groups.map(function (group) {
+      if (!group) { allLoaded = false; return null; }
+      if (group.loading) allLoaded = false;
+      if (group.error) anyError = true;
+      var items = (group.streams || []).map(function (stream) {
+        var cls = classifyStream(stream, caps);
+        total += 1;
+        if (cls.category === 'unplayable') hidden += 1;
+        else visible += 1;
+        return { stream: stream, cls: cls };
+      });
+      return { group: group, items: items };
+    });
+
+    var guard = filterOn && allLoaded && total > 0 && visible === 0;
+    var effectiveFilter = filterOn && !guard;
+    updateServerFilterBar(filterOn, hidden, guard, allLoaded && total === 0);
+
+    if (allLoaded && total === 0) {
+      container.innerHTML =
+        '<div class="empty-state"><h2>Tidak ada stream ditemukan</h2>' +
+        '<p>' + (anyError
+          ? 'Add-on stream tidak terjangkau atau tidak menyediakan stream untuk judul ini. '
+          : 'Add-on stream yang terpasang tidak menyediakan stream untuk judul ini. ') +
+        'Coba pasang add-on stream lain di halaman Add-on, lalu kembali ke sini.</p>' +
+        '<a class="btn btn-primary" href="#/addons">Ke halaman Add-on</a></div>';
+      return;
+    }
+
+    streamRegistry = {};
+    var html = classified.filter(Boolean).map(function (entry) {
+      var group = entry.group;
+      var head = '<h3 class="stream-group-head">' + esc(group.name) + '</h3>';
+      if (group.loading) {
+        return '<div class="stream-group">' + head +
+          '<p class="inline-note">Memuat stream…</p></div>';
+      }
+      if (group.error) {
+        return '<div class="stream-group">' + head +
+          '<p class="inline-error">Add-on ini tidak terjangkau saat memuat stream.</p></div>';
+      }
+      var shown = effectiveFilter
+        ? entry.items.filter(function (item) { return item.cls.category !== 'unplayable'; })
+        : entry.items;
+      if (!shown.length) {
+        // Filter menyala: grup yang semua servernya disembunyikan (atau
+        // memang kosong) dilewati, jumlahnya disebut di bilah filter.
+        if (effectiveFilter) return '';
+        return '<div class="stream-group">' + head +
+          '<p class="inline-note">Tidak ada stream dari add-on ini untuk judul ini.</p></div>';
+      }
+      return '<div class="stream-group">' + head + '<div class="stream-list">' +
+        shown.map(function (item) {
+          return streamItemHTML(item.stream, picker.type, picker.videoId,
+            context, group.addonUrl, item.cls);
+        }).join('') + '</div></div>';
+    }).join('');
+
+    // Daftar tidak boleh kosong gara-gara filter: selama add-on lain
+    // masih dimuat, tampilkan catatan memuat, bukan daftar kosong.
+    container.innerHTML = html || '<p class="inline-note">Memuat stream…</p>';
+    bindStreamButtons(container);
+
+    if (picker.restoreLastStream && allLoaded) {
+      picker.restoreLastStream = false;
+      requestAnimationFrame(function () {
+        window.scrollTo(0, picker.scrollY || 0);
+      });
+    }
+  }
+
+  function updateServerFilterBar(filterOn, hidden, guard, emptyFinal) {
+    var bar = document.getElementById('server-filter');
+    if (!bar) return;
+    bar.hidden = !!emptyFinal;
+    var desc = document.getElementById('server-filter-desc');
+    var notice = document.getElementById('server-filter-notice');
+    if (desc) {
+      if (filterOn && hidden > 0 && !guard) {
+        desc.textContent = hidden + ' server disembunyikan karena tidak bisa diputar di browser ini.';
+      } else if (!filterOn && hidden > 0) {
+        desc.textContent = hidden + ' server berlabel tidak bisa diputar di browser.';
+      } else {
+        desc.textContent = 'Server HLS dan file yang ramah browser saja yang ditampilkan.';
+      }
+    }
+    if (notice) {
+      notice.hidden = !guard;
+      if (guard) {
+        notice.textContent = 'Semua server untuk judul ini tidak ramah browser, ' +
+          'jadi semuanya ditampilkan. Yang berlabel tidak bisa diputar kemungkinan ' +
+          'gagal dimuat atau bisu di browser ini.';
+      }
+    }
+  }
+
+  function streamItemHTML(stream, type, videoId, context, addonUrl, cls) {
     var name = stream.name || 'Stream';
     var title = stream.description || stream.title || '';
+    cls = cls || classifyStream(stream);
+    var chipClass = cls.category === 'playable'
+      ? (cls.label === 'HLS' ? 'stream-chip chip-hls' : 'stream-chip')
+      : 'stream-chip chip-warn';
+    var chip = '<span class="' + chipClass + '">' + esc(cls.label) + '</span>';
     var playIcon = '<span class="stream-play"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></span>';
     var body = '<span class="stream-body"><span class="stream-name">' + esc(name) + '</span>' +
+      chip +
       (title ? '<span class="stream-title">' + esc(title) + '</span>' : '');
 
     if (stream.url) {
@@ -2260,6 +2452,7 @@
         serverPickerState.lastStream.addonUrl === (addonUrl || '') &&
         serverPickerState.lastStream.url === stream.url);
       return '<button type="button" class="stream-item' + (isLast ? ' last-selected' : '') +
+        (cls.category === 'unplayable' ? ' unplayable' : '') +
         '" data-stream-key="' + key + '">' +
         playIcon + body +
         (codecWarn
@@ -3654,6 +3847,9 @@
       '<section class="settings-card"><h2 class="section-title">Antarmuka</h2>' +
       switchRowHTML('set-spotlight', 'Tampilkan spotlight di beranda',
         'Hero besar berganti dari katalog populer di bagian atas beranda.', cfg.spotlight) +
+      switchRowHTML('set-only-playable', 'Hanya tampilkan server yang bisa diputar di browser',
+        'Di Pilih Server, server yang terbukti tidak bisa diputar di browser ini disembunyikan. ' +
+        'Kalau semua server tidak ramah browser, semuanya tetap ditampilkan.', cfg.onlyPlayableStreams) +
       '</section>' +
 
       '<section class="settings-card"><h2 class="section-title">Player · Subtitle</h2>' +
@@ -3767,6 +3963,7 @@
     }
 
     bindSwitch('set-spotlight', 'spotlight');
+    bindSwitch('set-only-playable', 'onlyPlayableStreams');
     bindValue('set-sub-primary', 'subtitlePrimary');
     bindValue('set-sub-secondary', 'subtitleSecondary');
     bindSwitch('set-sub-only', 'subtitleOnlyPreferred');

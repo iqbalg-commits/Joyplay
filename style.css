@@ -860,6 +860,40 @@ button.stream-item:hover { border-color: var(--accent); background: var(--panel-
   color: var(--accent-ink); background: var(--accent);
   border-radius: 999px; padding: 3px 10px;
 }
+.server-filter {
+  background: var(--panel);
+  border: 1px solid var(--line-soft);
+  border-radius: 16px;
+  padding: 4px 18px;
+  margin-bottom: 16px;
+}
+.server-filter .setting-row { border-top: none; padding: 12px 0; }
+.server-filter-notice {
+  color: var(--danger);
+  font-size: 13.5px;
+  margin: 0 0 12px;
+}
+.stream-chip {
+  display: inline-block;
+  margin-top: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 2px 9px;
+  color: var(--muted);
+}
+.stream-chip.chip-hls { color: var(--accent); border-color: rgba(245, 130, 31, 0.55); }
+.stream-chip.chip-warn {
+  color: var(--danger);
+  border-color: rgba(240, 118, 91, 0.55);
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.stream-item.unplayable .stream-play { background: var(--panel-3); color: var(--faint); }
 
 /* ---------- Player (full-screen) ---------- */
 
