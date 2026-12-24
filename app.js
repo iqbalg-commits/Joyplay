@@ -3410,35 +3410,24 @@
       '<button type="button" class="btn btn-primary audio-assist-toggle" id="audio-assist-toggle">Matikan bantuan</button>' +
       '</div>' +
       '<div class="subtitle-panel" id="subtitle-panel" hidden>' +
-      '<div class="subtitle-panel-head">' +
-      '<label for="subtitle-select">Bahasa subtitle</label>' +
-      '<button type="button" class="panel-close" id="subtitle-close" aria-label="Tutup panel subtitle">' +
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>' +
-      '</button></div>' +
-      '<select id="subtitle-select" class="text-input" disabled>' +
+      '<div class="subtitle-list-wrap">' +
+      '<div class="subtitle-list" id="subtitle-list"><span class="subtitle-list-empty">Memuat daftar subtitle…</span></div>' +
+      '<select id="subtitle-select" class="text-input" disabled hidden>' +
       '<option value="">Memuat daftar subtitle…</option></select>' +
-      '<div class="subtitle-size-control">' +
-      '<div class="subtitle-size-head">' +
-      '<label for="subtitle-size">Ukuran subtitle</label>' +
-      '<span class="subtitle-size-value" id="subtitle-size-value">' +
-      esc(clampSubtitleSize(cfg.subtitleSize)) + '%</span></div>' +
-      '<div class="subtitle-size-row">' +
-      '<button type="button" class="subtitle-size-step" id="subtitle-size-down" ' +
-      'aria-label="Perkecil ukuran subtitle">−</button>' +
-      '<span class="subtitle-size-end">Kecil</span>' +
+      '<span class="player-status" id="subtitle-status"></span>' +
+      '</div>' +
+      '<div class="subtitle-sliders">' +
+      '<label for="subtitle-size">Ukuran subtitle <span id="subtitle-size-value">' +
+      esc(clampSubtitleSize(cfg.subtitleSize)) + '%</span></label>' +
       '<input type="range" id="subtitle-size" min="50" max="200" step="5" value="' +
       esc(clampSubtitleSize(cfg.subtitleSize)) + '" aria-label="Ukuran subtitle">' +
-      '<span class="subtitle-size-end">Besar</span>' +
-      '<button type="button" class="subtitle-size-step" id="subtitle-size-up" ' +
-      'aria-label="Perbesar ukuran subtitle">+</button>' +
-      '</div>' +
-      '<div class="subtitle-size-preview" aria-hidden="true">' +
-      '<span id="subtitle-size-preview-text">Contoh subtitle bahasa Indonesia</span></div>' +
-      '</div>' +
-      '<label for="subtitle-position">Posisi dari bawah <span id="subtitle-position-value">' + esc(cfg.subtitlePosition) + '%</span></label>' +
-      '<input type="range" id="subtitle-position" min="0" max="40" step="1" value="' + esc(cfg.subtitlePosition) + '">' +
-      '<span class="player-status" id="subtitle-status"></span>' +
+      '<label for="subtitle-position">Posisi atas-bawah <span id="subtitle-position-value">' + esc(cfg.subtitlePosition) + '%</span></label>' +
+      '<input type="range" id="subtitle-position" min="0" max="40" step="1" value="' + esc(cfg.subtitlePosition) + '" aria-label="Posisi subtitle">' +
       '<button type="button" class="btn btn-primary subtitle-done" id="subtitle-done">Selesai</button>' +
+      '</div>' +
+      '<button type="button" class="panel-close subtitle-panel-close" id="subtitle-close" aria-label="Tutup panel subtitle">' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>' +
+      '</button>' +
       '</div>' +
       '</div></div></div>';
 
@@ -3812,7 +3801,7 @@
         : 'Menyiapkan audio dibantu…';
       renderAssistUI();
       applyVolume();
-      import('./audio-assist.js?v=20261224-29').then(function (mod) {
+      import('./audio-assist.js?v=20261224-30').then(function (mod) {
         if (seq !== renderSeq || startSeq !== audioAssistStartSeq ||
             (audioAssistState !== 'loading' && audioAssistState !== 'probing')) return null;
         audioAssist = new mod.AudioAssist({
@@ -4517,8 +4506,26 @@
     }).join('');
     select.disabled = false;
     status.textContent = all.length + ' subtitle tersedia.';
+    renderSubtitleList();
+
+    function renderSubtitleList() {
+      var list = document.getElementById('subtitle-list');
+      if (!list) return;
+      list.innerHTML = Array.prototype.map.call(select.options, function (opt) {
+        return '<button type="button" class="subtitle-list-item' +
+          (opt.value === select.value ? ' is-active' : '') +
+          '" data-value="' + esc(opt.value) + '">' + esc(opt.textContent) + '</button>';
+      }).join('');
+      Array.prototype.forEach.call(list.querySelectorAll('.subtitle-list-item'), function (btn) {
+        btn.addEventListener('click', function () {
+          select.value = btn.getAttribute('data-value');
+          select.dispatchEvent(new Event('change'));
+        });
+      });
+    }
 
     select.addEventListener('change', async function () {
+      renderSubtitleList();
       var value = select.value;
       if (value === '') {
         Array.prototype.slice.call(video.querySelectorAll('track')).forEach(function (t) { t.remove(); });
