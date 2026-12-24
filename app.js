@@ -3724,8 +3724,10 @@
       // Sesuai maunya Iqbal: film pause tombolnya garis dua,
       // film jalan tombolnya segitiga play.
       var playing = !video.paused && !video.ended;
-      iconPlay.hidden = !playing;
-      iconPause.hidden = playing;
+      // Ikonnya SVG: properti hidden tidak memantul ke atribut,
+      // jadi tampil/sembunyi diatur lewat style langsung.
+      iconPlay.style.display = playing ? '' : 'none';
+      iconPause.style.display = playing ? 'none' : '';
     }
 
     function showControls() {
