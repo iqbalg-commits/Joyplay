@@ -2324,3 +2324,37 @@ body.player-mode .app { padding: 0; max-width: none; }
   .poster-row { gap: 12px; }
   .poster-grid, .skeleton-grid { gap: 18px 12px; }
 }
+
+/* ---------- Animasi masuk poster dari kanan ----------
+   Hanya kartu ber-atribut data-poster-enter (pertama kali tampil di
+   konteksnya, ditandai app.js) yang beranimasi. Transform + opacity
+   saja supaya ringan; delay stagger dibatasi di app.js. */
+@keyframes poster-enter-from-right {
+  from {
+    opacity: 0;
+    transform: translateX(40px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.poster-card[data-poster-enter],
+.continue-card[data-poster-enter],
+.library-card[data-poster-enter] {
+  animation: poster-enter-from-right 450ms ease-out both;
+  animation-delay: var(--poster-enter-delay, 0ms);
+}
+
+/* Kartu tepi kanan grid tidak boleh membuat halaman bergeser horizontal
+   selama animasi; baris katalog sudah overflow-x: auto. */
+.poster-grid { overflow-x: clip; }
+
+@media (prefers-reduced-motion: reduce) {
+  .poster-card[data-poster-enter],
+  .continue-card[data-poster-enter],
+  .library-card[data-poster-enter] {
+    animation: none !important;
+  }
+}

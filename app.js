@@ -13,6 +13,9 @@
 
   var app = document.getElementById('app');
   var renderSeq = 0;
+  /* Kartu yang sudah pernah tampil per konteks tampilan, supaya animasi
+     masuk poster tidak berulang saat kembali/rerender data yang sama. */
+  var posterEntranceSeen = Object.create(null);
   var playerState = null;
   var serverPickerState = null;
   var activeDetailPlayRefresh = null;
@@ -1115,14 +1118,30 @@
     return Array.isArray(cat.extraSupported) && cat.extraSupported.indexOf('search') !== -1;
   }
 
-  function posterCard(meta, fallbackType) {
+  /* Atribut animasi masuk untuk satu batch render. Hanya kartu yang belum
+     pernah tampil di konteks ini yang beranimasi; urutan stagger dihitung
+     dari kartu baru saja, jadi hasil "Muat lagi" tetap masuk berurutan
+     tanpa mengulang kartu lama. Maksimum 8 langkah x 40ms. */
+  function posterEntranceBatch(context) {
+    var order = 0;
+    return function (identity) {
+      var key = context + '\n' + identity;
+      if (posterEntranceSeen[key]) return '';
+      posterEntranceSeen[key] = true;
+      var delay = Math.min(order++, 8) * 40;
+      return ' data-poster-enter style="--poster-enter-delay:' + delay + 'ms"';
+    };
+  }
+
+  function posterCard(meta, fallbackType, entranceAttrs) {
     var type = meta.type || fallbackType || 'movie';
     var year = meta.releaseInfo || meta.year || '';
     var poster = meta.poster
       ? '<img src="' + esc(meta.poster) + '" alt="Poster ' + esc(meta.name || '') +
         '" loading="lazy" onerror="this.remove()">'
       : '';
-    return '<a class="poster-card" href="#/detail/' + encodeURIComponent(type) + '/' +
+    return '<a class="poster-card"' + (entranceAttrs || '') +
+      ' href="#/detail/' + encodeURIComponent(type) + '/' +
       encodeURIComponent(meta.id) + '">' +
       '<div class="poster-frame"><div class="poster-fallback">' + esc(meta.name || '?') + '</div>' +
       poster + '</div>' +
@@ -1166,8 +1185,12 @@
       sectionEl.remove();
       return false;
     }
+    var entrance = posterEntranceBatch('home-catalog:' + catalogKeyOf(entry));
     body.innerHTML = '<div class="poster-row">' +
-      metas.map(function (m) { return posterCard(m, entry.catalog.type); }).join('') +
+      metas.map(function (m) {
+        return posterCard(m, entry.catalog.type,
+          entrance((m.type || entry.catalog.type) + ':' + m.id));
+      }).join('') +
       '</div>';
     return true;
   }
@@ -1262,14 +1285,15 @@
     );
   }
 
-  function continueCardHTML(progress) {
+  function continueCardHTML(progress, entranceAttrs) {
     var pct = Math.min(100, Math.max(0, Math.round(progress.position / progress.duration * 100)));
     var image = progress.background || progress.poster || '';
     var episode = progress.type === 'series'
       ? episodeLabel(progress.season, progress.episode) +
         (progress.episodeTitle ? ' · ' + progress.episodeTitle : '')
       : '';
-    return '<div class="continue-card" data-continue="' + esc(progress.videoId) + '">' +
+    return '<div class="continue-card"' + (entranceAttrs || '') +
+      ' data-continue="' + esc(progress.videoId) + '">' +
       '<button type="button" class="continue-main" data-resume="' + esc(progress.videoId) +
       '" aria-label="Lanjutkan ' + esc(progress.name) + '">' +
       '<span class="continue-frame">' +
@@ -1310,10 +1334,13 @@
   function continueRowHTML() {
     var list = continueWatchingList();
     if (!list.length) return '';
+    var entrance = posterEntranceBatch('home-continue');
     return '<section class="catalog-section" id="continue-section">' +
       '<div class="catalog-head"><h2 class="catalog-title">Lanjutkan Menonton</h2></div>' +
       '<div class="poster-row continue-row">' +
-      list.map(continueCardHTML).join('') +
+      list.map(function (progress) {
+        return continueCardHTML(progress, entrance(progress.videoId));
+      }).join('') +
       '</div></section>';
   }
 
@@ -1722,12 +1749,17 @@
 
     container.innerHTML = nonEmpty.map(function (r) {
       var cat = r.entry.catalog;
+      var entrance = posterEntranceBatch(
+        'search:' + trimmedQuery + ':' + catalogKeyOf(r.entry));
       return '<section class="catalog-section">' +
         '<div class="catalog-head"><h2 class="catalog-title">' +
         esc((cat.name || cat.id) + ' - ' + (cat.type === 'series' ? 'Serial' : typeLabel(cat.type))) + '</h2>' +
         '<span class="catalog-source">' + esc(r.entry.addon.manifest.name) + '</span></div>' +
         '<div class="poster-grid">' +
-        r.metas.map(function (m) { return posterCard(m, cat.type); }).join('') +
+        r.metas.map(function (m) {
+          return posterCard(m, cat.type,
+            entrance((m.type || cat.type) + ':' + m.id));
+        }).join('') +
         '</div></section>';
     }).join('');
   }
@@ -1870,9 +1902,17 @@
       }
       var entry = currentEntry();
       var canLoadMore = !!(entry && catalogSupportsSkip(entry.catalog) && !discoverState.exhausted);
+      var entrance = posterEntranceBatch('discover:' + [
+        discoverState.type,
+        discoverState.catalogKey || '',
+        discoverState.genre || ''
+      ].join('|'));
       resultsEl.innerHTML =
         '<div class="poster-grid">' +
-        discoverState.metas.map(function (m) { return posterCard(m, discoverState.type); }).join('') +
+        discoverState.metas.map(function (m) {
+          return posterCard(m, discoverState.type,
+            entrance((m.type || discoverState.type) + ':' + m.id));
+        }).join('') +
         '</div>' +
         (canLoadMore
           ? '<div class="load-more-wrap"><button type="button" class="btn" id="discover-more">Muat lagi</button></div>'
@@ -3770,9 +3810,9 @@
 
   var libraryFilter = 'all';
 
-  function libraryCardHTML(item) {
+  function libraryCardHTML(item, entranceAttrs) {
     var watched = isWatched(item.id);
-    return '<div class="library-card">' +
+    return '<div class="library-card"' + (entranceAttrs || '') + '>' +
       '<a class="poster-card" href="#/detail/' + encodeURIComponent(item.type) + '/' +
       encodeURIComponent(item.id) + '">' +
       '<div class="poster-frame"><div class="poster-fallback">' + esc(item.name || '?') + '</div>' +
@@ -3810,6 +3850,8 @@
           return Math.max(b.lastWatchedAt || 0, b.addedAt || 0) -
             Math.max(a.lastWatchedAt || 0, a.addedAt || 0);
         });
+      var continueEntrance = posterEntranceBatch('library-continue');
+      var libraryEntrance = posterEntranceBatch('library');
 
       app.innerHTML =
         '<p class="eyebrow">Koleksimu</p>' +
@@ -3828,11 +3870,17 @@
           ? '<section class="catalog-section"><div class="catalog-head">' +
             '<h2 class="catalog-title">Lanjutkan Menonton</h2></div>' +
             '<div class="poster-row continue-row">' +
-            continueList.map(continueCardHTML).join('') + '</div></section>'
+            continueList.map(function (progress) {
+              return continueCardHTML(progress, continueEntrance(progress.videoId));
+            }).join('') + '</div></section>'
           : '') +
         '<h2 class="section-title">Daftar Saya</h2>' +
         (items.length
-          ? '<div class="poster-grid library-grid">' + items.map(libraryCardHTML).join('') + '</div>'
+          ? '<div class="poster-grid library-grid">' +
+            items.map(function (item) {
+              return libraryCardHTML(item,
+                libraryEntrance(item.type + ':' + item.id));
+            }).join('') + '</div>'
           : '<div class="empty-state"><h2>Pustaka masih kosong</h2>' +
             '<p>Tambahkan film atau series dari halaman detailnya dengan tombol ' +
             '“Tambah ke Pustaka”, nanti judulnya muncul di sini dan mengikuti akunmu ' +
