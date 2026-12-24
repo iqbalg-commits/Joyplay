@@ -3307,6 +3307,18 @@
       'font-family:var(--font-ui);' +
       'text-shadow:0 1px 3px rgba(0,0,0,0.9);' +
       '}';
+    var render = document.getElementById('subtitle-render');
+    if (render) {
+      var base = Math.max(13, Math.min(30, window.innerHeight * 0.045));
+      render.style.fontSize = Math.round(base * clampSubtitleSize(cfg.subtitleSize) / 100) + 'px';
+      render.style.bottom = 'calc(' + (Number(cfg.subtitlePosition) || 0) + '% + 28px)';
+      var span = document.getElementById('subtitle-render-text');
+      if (span) {
+        span.style.color = cfg.subtitleColor;
+        span.style.background = bg;
+        span.style.fontWeight = cfg.subtitleBold ? '700' : '400';
+      }
+    }
   }
 
   window.addEventListener('resize', applySubtitleStyle);
@@ -3361,6 +3373,7 @@
       '</div>' +
       '<div class="video-wrap" id="video-wrap">' +
       '<video id="video" playsinline></video>' +
+      '<div class="subtitle-render" id="subtitle-render" aria-hidden="true"><span id="subtitle-render-text"></span></div>' +
       '<div class="video-overlay" id="video-loading"><div><div class="spinner"></div>' +
       '<p style="margin-top:16px" id="video-loading-text">Memuat stream…</p></div></div>' +
       '<div class="video-overlay" id="video-error" hidden><div>' +
@@ -4410,8 +4423,19 @@
       track.src = blobUrl;
       track.default = true;
       video.appendChild(track);
+      var renderText = document.getElementById('subtitle-render-text');
+      if (renderText) renderText.textContent = '';
       if (video.textTracks && video.textTracks.length) {
-        video.textTracks[video.textTracks.length - 1].mode = 'showing';
+        var tt = video.textTracks[video.textTracks.length - 1];
+        tt.mode = 'hidden';
+        tt.addEventListener('cuechange', function () {
+          var el = document.getElementById('subtitle-render-text');
+          if (!el) return;
+          var cues = tt.activeCues ? Array.prototype.slice.call(tt.activeCues) : [];
+          el.textContent = cues.map(function (c) {
+            return String(c.text || '').replace(/<[^>]+>/g, '');
+          }).join('\n');
+        });
       }
       applySubtitleStyle();
     }
@@ -4446,7 +4470,7 @@
       positionInput.addEventListener('input', function () {
         if (positionValue) positionValue.textContent = positionInput.value + '%';
         updateSettings({ subtitlePosition: Number(positionInput.value) });
-        if (rawSubText) attachSubtitle(rawSubText, rawSubLang);
+        applySubtitleStyle();
       });
     }
 
@@ -4536,6 +4560,8 @@
       var value = select.value;
       if (value === '') {
         Array.prototype.slice.call(video.querySelectorAll('track')).forEach(function (t) { t.remove(); });
+        var rt = document.getElementById('subtitle-render-text');
+        if (rt) rt.textContent = '';
         rawSubText = '';
         rawSubLang = '';
         status.textContent = 'Subtitle dimatikan.';

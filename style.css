@@ -3086,3 +3086,16 @@ body.player-locked #btn-ratio { display: none !important; }
 .subtitle-sliders input[type="range"] { width: 82%; height: 20px; }
 .subtitle-sliders .subtitle-done { margin-top: 8px; padding: 7px 16px; font-size: 13.5px; }
 .subtitle-list { max-height: 38vh; }
+
+/* Render subtitle sendiri supaya ukuran/posisi selalu mengikuti slider */
+.subtitle-render {
+  position: absolute; left: 0; right: 0; bottom: 28px;
+  text-align: center; pointer-events: none; z-index: 5;
+  padding: 0 24px; line-height: 1.35;
+}
+.subtitle-render span {
+  white-space: pre-line; border-radius: 6px; padding: 2px 10px;
+  text-shadow: 0 1px 3px rgba(0,0,0,.9);
+  box-decoration-break: clone; -webkit-box-decoration-break: clone;
+}
+.subtitle-render span:empty { display: none; }
