@@ -2724,12 +2724,13 @@ body.player-mode .app { padding: 0; max-width: none; }
     left: 0;
     right: 0;
     z-index: 60;
-    background: linear-gradient(to bottom, rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0) 160%);
+    min-height: 58px;
+    background: transparent;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
     border-bottom: none;
     text-shadow: 0 1px 10px rgba(0, 0, 0, 0.65);
-    transition: background 0.35s ease, border-color 0.35s ease;
+    transition: background 0.35s ease;
   }
   body.topbar-solid .topbar {
     background: rgba(0, 0, 0, 0.78);
@@ -2754,7 +2755,7 @@ body.player-mode .app { padding: 0; max-width: none; }
   }
   /* Konten memberi ruang untuk bar tetap; Beranda ber-hero mulai
      dari paling atas, hero masuk ke bawah bar transparan. */
-  .app { padding-top: 92px; }
+  .app { padding-top: 82px; }
   body.has-hero .app { padding-top: 0; }
   /* Hero dipertinggi setinggi bar (68px) ke atas: latar poster
      memanjang ke belakang bar transparan, isi poster tidak
@@ -2762,11 +2763,18 @@ body.player-mode .app { padding: 0; max-width: none; }
   body.has-hero .spotlight {
     margin-top: 0;
     aspect-ratio: auto;
-    height: calc(100vw * 7 / 16 + 68px);
-    max-height: 828px;
+    height: calc(100vw * 7 / 16 + 58px);
+    max-height: 818px;
   }
-  body.has-hero .spotlight-inner { padding-top: 100px; }
+  body.has-hero .spotlight-inner { padding-top: 90px; }
   /* Poster digeser turun 50px tanpa mengubah rasio: bagian atas
      gambar yang tadinya kepotong bar jadi terlihat. */
   body.has-hero .spotlight-bg { object-position: 50% calc(50% + 50px); }
+  /* Font bar atas dikecilkan. */
+  .top-brand-logo { height: 30px; }
+  .top-link { font-size: 13.5px; padding: 7px 12px; }
+  .top-link svg { width: 16px; height: 16px; }
+  .search-form input { font-size: 13px; padding-top: 9px; padding-bottom: 9px; }
+  .top-profile-button { font-size: 13px; }
+  .top-profile-button .profile-avatar { width: 30px; height: 30px; font-size: 13.5px; }
 }
