@@ -2228,3 +2228,99 @@ body.player-mode .app { padding: 0; max-width: none; }
   .app { padding-top: 72px; }
   .spotlight { margin-top: -72px; }
 }
+
+/* ---------- Thumbnail seragam di bawah hero ----------
+   Satu token lebar untuk semua kartu poster (baris katalog Beranda,
+   grid Pencarian/Jelajah, hasil pencarian, Daftar Saya) supaya ukuran
+   tidak mengikuti rasio gambar asli katalog. min-width: 0 penting:
+   judul nowrap yang panjang tidak boleh melebarkan kartu flex/grid. */
+:root {
+  --poster-w: 180px;
+  --continue-w: 340px;
+}
+
+.poster-card {
+  display: block;
+  flex: 0 0 var(--poster-w);
+  width: var(--poster-w);
+  min-width: 0;
+  max-width: var(--poster-w);
+}
+.poster-grid {
+  grid-template-columns: repeat(auto-fill, var(--poster-w));
+  justify-content: start;
+}
+.poster-grid .poster-card {
+  flex: none;
+  width: 100%;
+  max-width: 100%;
+}
+.library-card { min-width: 0; width: 100%; }
+.library-card .poster-card { width: 100%; max-width: 100%; }
+
+.poster-frame {
+  width: 100%;
+  aspect-ratio: 2 / 3;
+}
+.poster-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Blok teks tingginya tetap: judul 1 baris + tahun 1 baris. */
+.poster-name {
+  height: 1.3em;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.poster-meta {
+  height: 1.35em;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Placeholder persis seukuran kartu jadi, tanpa lompatan layout. */
+.skeleton-card {
+  flex: 0 0 var(--poster-w);
+  width: var(--poster-w);
+  min-width: 0;
+  max-width: var(--poster-w);
+}
+.skeleton-grid {
+  grid-template-columns: repeat(auto-fill, var(--poster-w));
+  justify-content: start;
+}
+.skeleton-grid > div { min-width: 0; width: 100%; }
+.skeleton-poster {
+  width: 100%;
+  aspect-ratio: 2 / 3;
+}
+.skeleton-line { height: 12px; margin-top: 14px; }
+.skeleton-line.short { height: 10px; margin-top: 12px; }
+
+/* Lanjutkan Menonton tetap landscape 16:9, lebar seragam antar kartu. */
+.continue-card {
+  flex: 0 0 var(--continue-w);
+  width: var(--continue-w);
+  min-width: 0;
+  max-width: var(--continue-w);
+}
+.continue-frame {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+}
+
+@media (max-width: 860px) {
+  :root {
+    /* ±32% lebar layar: terlihat ±2,7 poster per baris seperti contoh. */
+    --poster-w: min(32vw, 140px);
+    --continue-w: min(82vw, 340px);
+  }
+  .poster-row { gap: 12px; }
+  .poster-grid, .skeleton-grid { gap: 18px 12px; }
+}

@@ -1127,7 +1127,9 @@
       '<div class="poster-frame"><div class="poster-fallback">' + esc(meta.name || '?') + '</div>' +
       poster + '</div>' +
       '<p class="poster-name">' + esc(meta.name || 'Tanpa judul') + '</p>' +
-      (year ? '<p class="poster-meta">' + esc(String(year)) + '</p>' : '') +
+      /* Baris tahun selalu dirender (kosong bila tidak ada) supaya tinggi
+         blok teks semua kartu sama. */
+      '<p class="poster-meta">' + (year ? esc(String(year)) : '&nbsp;') + '</p>' +
       '</a>';
   }
 
