@@ -3807,7 +3807,7 @@
         : 'Menyiapkan audio dibantu…';
       renderAssistUI();
       applyVolume();
-      import('./audio-assist.js?v=20261224-26').then(function (mod) {
+      import('./audio-assist.js?v=20261224-27').then(function (mod) {
         if (seq !== renderSeq || startSeq !== audioAssistStartSeq ||
             (audioAssistState !== 'loading' && audioAssistState !== 'probing')) return null;
         audioAssist = new mod.AudioAssist({
@@ -4053,6 +4053,7 @@
       assistPanel.hidden = true;
       assistBtn.setAttribute('aria-expanded', 'false');
       subtitlePanel.hidden = !subtitlePanel.hidden;
+      subtitleBtn.classList.toggle('is-on', !subtitlePanel.hidden);
       subtitleBtn.setAttribute('aria-expanded', String(!subtitlePanel.hidden));
       if (!subtitlePanel.hidden) syncPlayerSubtitleSizeUI();
       showControls();
@@ -5210,6 +5211,7 @@
     var page = parts[0] || '';
     window.scrollTo(0, 0);
     document.body.classList.toggle('player-mode', page === 'player');
+    if (page !== 'player') document.body.classList.remove('player-locked');
     if (page === 'addons') {
       viewAddons();
     } else if (page === 'library') {
