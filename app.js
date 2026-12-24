@@ -3460,6 +3460,9 @@
       '<button type="button" class="control-btn" id="btn-fullscreen" aria-label="Layar penuh" title="Layar penuh">' +
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>' +
       '</button>' +
+      '<button type="button" class="control-btn" id="btn-pip" aria-label="Picture in picture" title="Picture in picture">' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="11" width="7" height="5" rx="1" fill="currentColor" stroke="none"/></svg>' +
+      '</button>' +
       '<span class="controls-spacer"></span>' +
       '<span class="time-label" id="time-label">0:00 / 0:00</span>' +
       '</div>' +
@@ -4112,6 +4115,46 @@
     document.getElementById('btn-server').addEventListener('click', goBack);
     document.getElementById('btn-fullscreen').addEventListener('click', function () { toggleFullscreen(); showControls(); });
 
+    // PiP dengan subtitle: jendela PiP hanya menampilkan elemen
+    // video, jadi subtitle gambar-sendiri tidak ikut. Selama PiP,
+    // trek subtitle bawaan dinyalakan (mode showing) supaya teksnya
+    // digambar browser di dalam jendela PiP; keluar PiP kembali ke
+    // tampilan subtitle kita sendiri.
+    var pipBtn = document.getElementById('btn-pip');
+    function setNativeSubtitleShowing(showing) {
+      if (!video.textTracks) return;
+      Array.prototype.forEach.call(video.textTracks, function (tt) {
+        tt.mode = showing ? 'showing' : 'hidden';
+      });
+      var render = document.getElementById('subtitle-render');
+      if (render) render.style.visibility = showing ? 'hidden' : '';
+    }
+    if (pipBtn) {
+      if (!document.pictureInPictureEnabled || !video.requestPictureInPicture) {
+        pipBtn.hidden = true;
+      }
+      pipBtn.addEventListener('click', function () {
+        if (document.pictureInPictureElement) {
+          document.exitPictureInPicture().catch(function () { /* abaikan */ });
+          return;
+        }
+        setNativeSubtitleShowing(true);
+        video.requestPictureInPicture().catch(function () {
+          setNativeSubtitleShowing(false);
+          toast('PiP tidak bisa dibuka untuk video ini.');
+        });
+        showControls();
+      });
+      video.addEventListener('enterpictureinpicture', function () {
+        pipBtn.classList.add('is-on');
+        setNativeSubtitleShowing(true);
+      });
+      video.addEventListener('leavepictureinpicture', function () {
+        pipBtn.classList.remove('is-on');
+        setNativeSubtitleShowing(false);
+      });
+    }
+
     function lockLandscape() {
       try {
         if (screen.orientation && screen.orientation.lock) {
@@ -4508,7 +4551,7 @@
       if (renderText) renderText.textContent = '';
       if (video.textTracks && video.textTracks.length) {
         var tt = video.textTracks[video.textTracks.length - 1];
-        tt.mode = 'hidden';
+        tt.mode = document.pictureInPictureElement ? 'showing' : 'hidden';
         tt.addEventListener('cuechange', function () {
           var el = document.getElementById('subtitle-render-text');
           if (!el) return;
