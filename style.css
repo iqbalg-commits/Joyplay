@@ -2778,3 +2778,38 @@ body.player-mode .app { padding: 0; max-width: none; }
   .top-profile-button { font-size: 13px; }
   .top-profile-button .profile-avatar { width: 30px; height: 30px; font-size: 13.5px; }
 }
+
+/* Mobile: perlakuan bar atas sama seperti PC — transparan penuh
+   di atas hero tanpa garis pembatas, font/logo lebih kecil, sekali
+   scroll bar hitam blur muncul. */
+@media (max-width: 860px) {
+  .topbar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 60;
+    height: 52px;
+    margin-bottom: 0;
+    padding: 8px 16px;
+    background: transparent;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border-bottom: none;
+    transition: background 0.35s ease;
+  }
+  body.topbar-solid .topbar {
+    background: rgba(0, 0, 0, 0.78);
+    backdrop-filter: blur(16px) saturate(1.2);
+    -webkit-backdrop-filter: blur(16px) saturate(1.2);
+  }
+  .mobile-brand-logo { height: 24px; }
+  .app { padding-top: 68px; }
+  body.has-hero .app { padding-top: 0; }
+  body.has-hero .spotlight {
+    margin-top: 0;
+    height: calc(clamp(420px, 60svh, 620px) + 52px);
+    max-height: 672px;
+  }
+  body.has-hero .spotlight-bg { object-position: 50% calc(50% + 50px); }
+}
