@@ -3135,17 +3135,8 @@ body.player-locked #btn-ratio { display: none !important; }
   padding: 8px 18px; border-radius: 999px;
 }
 
-/* Play/pause + 10 detik gaya YouTube: ikon putih polos tanpa bubble */
+/* Bubble lingkaran transparan */
 .center-play-btn, .tap-seek-btn {
-  background: transparent !important;
-  border: none !important;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  color: #fff;
-  filter: drop-shadow(0 1px 6px rgba(0,0,0,.75));
+  background: rgba(0, 0, 0, 0.18) !important;
+  border: 1px solid rgba(255,255,255,.22) !important;
 }
-.center-play-btn { width: 84px; height: 84px; }
-.center-play-btn svg { width: 62px; height: 62px; }
-.tap-seek-btn { width: 72px; height: 72px; opacity: 0.95; }
-.tap-seek-btn svg { width: 46px; height: 46px; }
-.tap-seek-btn:active { color: #fff; opacity: 0.7; }

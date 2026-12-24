@@ -3391,12 +3391,12 @@
       '<button type="button" class="btn btn-primary" id="next-play-now">Putar Sekarang</button>' +
       '</div></div>' +
       '<div class="tap-seek" id="tap-seek">' +
-      '<button type="button" class="tap-seek-btn" id="btn-back10" aria-label="Mundur 10 detik"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5a7 7 0 1 1-6.32 4"/><path d="M5 4v5h5" fill="none"/><text x="12" y="15.5" text-anchor="middle" font-size="7.5" font-weight="700" fill="currentColor" stroke="none">10</text></svg></button>' +
+      '<button type="button" class="tap-seek-btn" id="btn-back10" aria-label="Mundur 10 detik"><span>&lt;&lt; 10s</span></button>' +
       '<button type="button" class="center-play-btn" id="btn-play" aria-label="Putar / jeda">' +
       '<svg id="icon-play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>' +
       '<svg id="icon-pause" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" hidden><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>' +
       '</button>' +
-      '<button type="button" class="tap-seek-btn" id="btn-fwd10" aria-label="Maju 10 detik"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5a7 7 0 1 0 6.32 4"/><path d="M19 4v5h-5" fill="none"/><text x="12" y="15.5" text-anchor="middle" font-size="7.5" font-weight="700" fill="currentColor" stroke="none">10</text></svg></button>' +
+      '<button type="button" class="tap-seek-btn" id="btn-fwd10" aria-label="Maju 10 detik"><span>10s &gt;&gt;</span></button>' +
       '</div>' +
       '<div class="player-controls" id="player-controls">' +
       '<div class="seek-row">' +
