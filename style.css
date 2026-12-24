@@ -2813,3 +2813,22 @@ body.player-mode .app { padding: 0; max-width: none; }
   }
   body.has-hero .spotlight-bg { object-position: 50% calc(50% + 50px); }
 }
+
+/* Mobile ala Idlix: tanpa bar, hanya logo kiri dan ikon pencarian
+   kanan melayang di atas poster; bar hitam blur baru muncul saat
+   halaman di-scroll (kelas topbar-solid dari app.js). */
+.mobile-search { display: none; }
+@media (max-width: 860px) {
+  .mobile-search {
+    display: grid;
+    place-items: center;
+    margin-left: auto;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    color: #fff;
+    filter: drop-shadow(0 1px 6px rgba(0, 0, 0, 0.7));
+  }
+  .mobile-search svg { width: 21px; height: 21px; }
+  .mobile-brand { filter: drop-shadow(0 1px 6px rgba(0, 0, 0, 0.55)); }
+}
