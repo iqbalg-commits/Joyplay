@@ -146,7 +146,15 @@ otomatis jadi serverless function).
   trek yang bisa dibantu pertama), didemux per potongan, didekode di
   browser, lalu dimainkan lewat Web Audio mengikuti posisi video.
   Indikator “Audio dibantu” dan tombol **Matikan** tampil di player.
-  Pause/seek/buffering/volume/mute mengikuti player. Bila gagal di
+  Pause/seek/buffering/volume/mute mengikuti player. Pipa buffernya
+  mengunduh potongan 512 KiB dengan prefetch paralel mendahului
+  demuxer, dekode mendahului posisi putar sampai ~12 detik, frame
+  yang sudah lewat dilewati sebelum dekode, dan kelaparan buffer
+  dipulihkan resync lembut (tanpa membatalkan unduhan) atau jeda
+  isi ulang berindikator bila berulang. AudioContext bersama
+  dibuka di gestur klik supaya tidak tertahan autoplay; pill
+  menyebut keadaan tertahan/senyap dan bisa diketuk untuk suara.
+  Bila gagal di
   titik mana pun, bantuan mati bersih, video kembali seperti semula,
   dan muncul saran memilih server AAC/HLS atau berlabel Audio dibantu.
 - Label bukan penentu akhir. File langsung non-HLS yang videonya

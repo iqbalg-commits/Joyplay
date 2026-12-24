@@ -373,6 +373,14 @@ export class HttpRangeReader {
     // potongan lebih kecil lagi (lihat AudioAssist.start).
     this.chunkSize = options.chunkSize || 1024 * 1024;
     this.maxChunks = options.maxChunks || 6;
+    // Jumlah potongan berikutnya yang diunduh paralel mendahului
+    // kebutuhan demuxer. Audio MKV tersebar di antara blok video,
+    // jadi demuxer menyentuh hampir semua byte file; unduhan
+    // sekuensial satu-satu lewat proxy kalah cepat dari posisi
+    // putar (video juga lewat proxy, berebut bandwidth/fungsi),
+    // buffer kelaparan, lalu senyap permanen. Prefetch paralel
+    // menaikkan throughput efektif tanpa mengubah urutan baca.
+    this.prefetchCount = options.prefetchCount || 0;
     // Batas ukuran satu permintaan HTTP; diturunkan permanen bila
     // potongan kecil terbukti berhasil setelah kegagalan 5xx.
     this.maxRequestSize = null;
@@ -438,14 +446,18 @@ export class HttpRangeReader {
     return concatBytes(parts);
   }
 
-  async readChunk(index) {
+  async readChunk(index, isPrefetch) {
     if (this.cache.has(index)) {
       const data = this.cache.get(index);
       this.cache.delete(index);
       this.cache.set(index, data);
+      if (!isPrefetch) this.prefetchAhead(index);
       return data;
     }
-    if (this.pending.has(index)) return this.pending.get(index);
+    if (this.pending.has(index)) {
+      if (!isPrefetch) this.prefetchAhead(index);
+      return this.pending.get(index);
+    }
 
     const offset = index * this.chunkSize;
     let size = this.chunkSize;
@@ -465,7 +477,22 @@ export class HttpRangeReader {
       throw error;
     });
     this.pending.set(index, promise);
+    if (!isPrefetch) this.prefetchAhead(index);
     return promise;
+  }
+
+  // Unduh potongan berikutnya secara paralel di latar belakang.
+  // Kegagalan prefetch ditelan: potongan yang sama akan diminta
+  // ulang sebagai permintaan nyata saat demuxer sampai di sana,
+  // dan di situlah alasan gagalnya dilaporkan.
+  prefetchAhead(index) {
+    if (!this.prefetchCount || this.destroyed) return;
+    for (let i = 1; i <= this.prefetchCount; i++) {
+      const next = index + i;
+      if (this.length != null && next * this.chunkSize >= this.length) break;
+      if (this.cache.has(next) || this.pending.has(next)) continue;
+      this.readChunk(next, true).catch(() => {});
+    }
   }
 
   async fetchRange(offset, size) {
@@ -1144,6 +1171,15 @@ export class MatroskaDemuxer {
     return { offset: chosen.clusterOffset, time: chosen.time };
   }
 
+  // Nomor trek dari kepala blok tanpa membaca badannya.
+  async blockTrackNumber(element) {
+    if (!element || element.size < 1) return null;
+    const head = await this.reader.read(
+      element.dataStart, Math.min(element.size, 8));
+    const part = readVint(head, 0, false);
+    return part ? part.value : null;
+  }
+
   parseBlockFrames(bytes, clusterTime, track, blockDurationTicks) {
     const trackPart = readVint(bytes, 0, false);
     if (!trackPart || trackPart.value !== track.number) return [];
@@ -1270,8 +1306,13 @@ export class MatroskaDemuxer {
             if (child.size > 8 * 1024 * 1024) {
               throw assistError('mkv-parse', 'Blok audio di file MKV ini terlalu besar untuk dibaca.');
             }
-            const bytes = await demuxer.readValue(child);
-            queued.push(...demuxer.parseBlockFrames(bytes, clusterTime, track, 0));
+            // Intip nomor trek dulu: blok video/subtitle tidak perlu
+            // dibaca badannya. Membaca semua blok utuh membuang
+            // bandwidth dan waktu proses yang dibutuhkan pipa audio.
+            if (await demuxer.blockTrackNumber(child) === track.number) {
+              const bytes = await demuxer.readValue(child);
+              queued.push(...demuxer.parseBlockFrames(bytes, clusterTime, track, 0));
+            }
           } else if (child.id === ID.BlockGroup) {
             let blockElement = null;
             let blockDuration = 0;
@@ -1282,7 +1323,8 @@ export class MatroskaDemuxer {
               }
               return undefined;
             });
-            if (blockElement) {
+            if (blockElement &&
+                await demuxer.blockTrackNumber(blockElement) === track.number) {
               const bytes = await demuxer.readValue(blockElement);
               queued.push(...demuxer.parseBlockFrames(bytes, clusterTime, track, blockDuration));
             }
@@ -1314,6 +1356,64 @@ export class MatroskaDemuxer {
   }
 }
 
+export function pcmEnergy(channelData) {
+  if (!channelData || !channelData.length) return 0;
+  let peak = 0;
+  let sum = 0;
+  let count = 0;
+  for (const channel of channelData) {
+    if (!channel) continue;
+    // Sampel berkala saja: cukup untuk membedakan senyap dari bunyi.
+    for (let i = 0; i < channel.length; i += 16) {
+      const value = Math.abs(channel[i] || 0);
+      if (value > peak) peak = value;
+      sum += value * value;
+      count++;
+    }
+  }
+  return count ? Math.max(peak, Math.sqrt(sum / count)) : 0;
+}
+
+// Satu AudioContext bersama untuk seluruh aplikasi. Konteks yang
+// dibuat async setelah probe selesai bisa tertahan kebijakan
+// autoplay (suspended) dan tidak pernah bunyi; konteks yang
+// dibuat/dibuka sinkron di gestur klik Putar/pilih server mulai
+// dalam keadaan running dan dipakai ulang oleh bantuan audio.
+let sharedAudioContext = null;
+
+export function primeSharedAudioContext() {
+  if (typeof window === 'undefined') return null;
+  if (!sharedAudioContext || sharedAudioContext.state === 'closed') {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) return null;
+    try {
+      sharedAudioContext = new AudioContextClass({ latencyHint: 'interactive' });
+    } catch (e) {
+      return null;
+    }
+  }
+  if (sharedAudioContext.state === 'suspended') {
+    // Buffer senyap satu sampel: membuka jalur keluaran di dalam
+    // gestur yang sama, pola unlock Web Audio yang baku.
+    try {
+      const source = sharedAudioContext.createBufferSource();
+      source.buffer = sharedAudioContext.createBuffer(
+        1, 1, sharedAudioContext.sampleRate);
+      source.connect(sharedAudioContext.destination);
+      source.start(0);
+    } catch (e) { /* abaikan */ }
+    const resumed = sharedAudioContext.resume();
+    if (resumed && resumed.catch) resumed.catch(() => {});
+  }
+  return sharedAudioContext;
+}
+
+export function getSharedAudioContext() {
+  return sharedAudioContext && sharedAudioContext.state !== 'closed'
+    ? sharedAudioContext
+    : null;
+}
+
 export class AudioAssist {
   constructor(options) {
     this.video = options.video;
@@ -1331,8 +1431,20 @@ export class AudioAssist {
     this.track = null;
     this.decoder = null;
     this.decoderFactory = null;
-    this.audioContext = null;
+    this.audioContext = options.audioContext || null;
+    this.ownsAudioContext = false;
     this.gain = null;
+    this.analyser = null;
+    this.analyserData = null;
+    this.lastPcmEnergy = 0;
+    this.silentChecks = 0;
+    this.silentResyncDone = false;
+    this.silentReported = false;
+    this.lastResyncAt = 0;
+    this.lastStarvedResyncAt = 0;
+    this.autoPausedForRefill = false;
+    this.refillTimer = null;
+    this.contextStateHandler = null;
     this.sources = new Set();
     this.anchorMedia = null;
     this.anchorContext = null;
@@ -1365,12 +1477,16 @@ export class AudioAssist {
         proxyUrl: this.proxyUrl,
         proxyHeaders: this.proxyHeaders,
         chunkSize: 256 * 1024,
-        maxChunks: 8
+        maxChunks: 16,
+        prefetchCount: 4
       });
       this.demuxer = new MatroskaDemuxer(this.reader);
       await this.demuxer.init();
-      // Probe terbukti jalan: naikkan potongan untuk putaran normal.
-      this.reader.setChunkSize(1024 * 1024);
+      // Probe terbukti jalan: potongan 512 KiB untuk putaran normal.
+      // Lebih kecil dari 1 MiB supaya potongan pertama yang berisi
+      // audio tiba lebih cepat, dan prefetch paralel menutup
+      // kebutuhan throughput-nya.
+      this.reader.setChunkSize(512 * 1024);
       this.track = chooseAudioTrack(this.demuxer.tracks, this.prefs);
       if (!this.track) {
         // Isi file penentu akhir: Atmos berinti EAC3/DTS sampai di
@@ -1382,41 +1498,114 @@ export class AudioAssist {
       let module;
       try {
         module = this.track.codec === 'A_DTS'
-          ? await import('./vendor/decode-dts/decode-dts.js?v=20261224-7')
-          : await import('./vendor/decode-eac3/decode-eac3.js?v=20261224-7');
+          ? await import('./vendor/decode-dts/decode-dts.js?v=20261224-8')
+          : await import('./vendor/decode-eac3/decode-eac3.js?v=20261224-8');
       } catch (error) {
         throw assistError('decoder-load',
           'Dekoder audio gagal dimuat di browser ini.', { cause: error });
       }
       this.decoderFactory = module.decoder;
-      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-      if (!AudioContextClass) throw assistError('webaudio-unavailable', 'Web Audio API tidak tersedia di browser ini.');
-      this.audioContext = new AudioContextClass({ latencyHint: 'interactive' });
+      // Pakai konteks bersama yang dibuka di gestur klik bila ada;
+      // konteks baru yang dibuat async di sini rawan tertahan
+      // kebijakan autoplay dan aktif tapi bisu.
+      if (!this.audioContext || this.audioContext.state === 'closed') {
+        this.audioContext = getSharedAudioContext();
+      }
+      if (!this.audioContext) {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextClass) throw assistError('webaudio-unavailable', 'Web Audio API tidak tersedia di browser ini.');
+        this.audioContext = new AudioContextClass({ latencyHint: 'interactive' });
+        this.ownsAudioContext = true;
+      }
       this.gain = this.audioContext.createGain();
       this.gain.gain.value = this.muted ? 0 : this.volume;
-      this.gain.connect(this.audioContext.destination);
+      // Analyser di jalur keluaran untuk deteksi senyap: bantuan
+      // aktif + konteks running + PCM berenergi tapi level keluaran
+      // nol berarti jalur keluarannya yang bermasalah.
+      if (this.audioContext.createAnalyser) {
+        this.analyser = this.audioContext.createAnalyser();
+        this.analyser.fftSize = 2048;
+        this.analyserData = new Float32Array(this.analyser.fftSize);
+        this.gain.connect(this.analyser);
+        this.analyser.connect(this.audioContext.destination);
+      } else {
+        this.gain.connect(this.audioContext.destination);
+      }
+      this.bindContextState();
       this.bindVideoEvents();
       this.bindUnlock();
       this.video.muted = true;
-      this.setStatus('active', { track: this.track });
+      this.setStatus('active', {
+        track: this.track,
+        contextState: this.audioContext.state
+      });
       this.startDriftWatch();
       this.startWatchdog();
       this.resync(this.video.currentTime || 0, 'start');
       if (!this.video.paused) {
-        try { await this.audioContext.resume(); } catch (e) { /* tunggu gestur play */ }
+        // Jangan await: resume tanpa gestur bisa menggantung.
+        this.unlock();
       }
     } catch (error) {
       this.fail(error);
     }
   }
 
+  bindContextState() {
+    if (!this.audioContext || this.contextStateHandler) return;
+    this.contextStateHandler = () => {
+      if (this.state !== 'active') return;
+      this.onStatus('active', {
+        track: this.track,
+        contextState: this.audioContext.state
+      });
+      if (this.audioContext.state === 'running') this.checkDrift(true);
+    };
+    if (this.audioContext.addEventListener) {
+      this.audioContext.addEventListener('statechange', this.contextStateHandler);
+    }
+  }
+
+  unbindContextState() {
+    if (this.audioContext && this.contextStateHandler &&
+        this.audioContext.removeEventListener) {
+      this.audioContext.removeEventListener(
+        'statechange', this.contextStateHandler);
+    }
+    this.contextStateHandler = null;
+  }
+
+  // Buka konteks dari gestur pengguna (ketukan player/pill/tombol
+  // play). Dipanggil app pada setiap ketukan, bukan hanya saat
+  // konteks terlihat suspended, supaya keadaan tertahan selalu
+  // punya jalan keluar yang terlihat pemilik.
+  unlock() {
+    if (!this.audioContext || this.destroyed || this.disabled) return;
+    if (this.gain) {
+      this.gain.gain.value = this.muted ? 0 : this.volume;
+    }
+    if (this.audioContext.state === 'suspended') {
+      try {
+        const source = this.audioContext.createBufferSource();
+        source.buffer = this.audioContext.createBuffer(
+          1, 1, this.audioContext.sampleRate);
+        source.connect(this.audioContext.destination);
+        source.start(0);
+      } catch (e) { /* abaikan */ }
+      const resumed = this.audioContext.resume();
+      if (resumed && resumed.then) {
+        resumed.then(() => {
+          this.silentChecks = 0;
+          this.checkDrift(true);
+        }).catch(() => {});
+      }
+    }
+  }
+
   bindUnlock() {
     if (this.unlockHandler || typeof document === 'undefined') return;
     this.unlockHandler = () => {
-      if (this.audioContext && this.audioContext.state === 'suspended' &&
-          !this.video.paused && !this.video.ended) {
-        this.audioContext.resume().then(() => this.checkDrift(true)).catch(() => {});
-      }
+      if (!this.video.paused && !this.video.ended) this.unlock();
     };
     document.addEventListener('pointerdown', this.unlockHandler, true);
     document.addEventListener('keydown', this.unlockHandler, true);
@@ -1446,9 +1635,10 @@ export class AudioAssist {
     const assist = this;
     this.bound = {
       play() {
-        if (assist.audioContext && assist.audioContext.state === 'suspended') {
-          assist.audioContext.resume().then(() => assist.checkDrift(true)).catch(() => {});
-        }
+        // Pemilik menekan play saat isi ulang otomatis: hormati,
+        // batalkan isi ulang dan jangan jeda lagi untuk episode ini.
+        if (assist.autoPausedForRefill) assist.endRefill(false);
+        assist.unlock();
         assist.checkDrift(true);
       },
       pause() {
@@ -1462,10 +1652,7 @@ export class AudioAssist {
         }
       },
       playing() {
-        if (assist.audioContext && assist.audioContext.state === 'suspended' &&
-            !assist.video.paused) {
-          assist.audioContext.resume().then(() => assist.checkDrift(true)).catch(() => {});
-        }
+        if (!assist.video.paused) assist.unlock();
         assist.checkDrift(true);
       },
       seeking() {
@@ -1501,12 +1688,37 @@ export class AudioAssist {
     this.volume = Math.max(0, Math.min(1, Number(volume) || 0));
     this.muted = !!muted;
     if (this.gain && this.audioContext) {
-      this.gain.gain.setTargetAtTime(
-        this.muted ? 0 : this.volume,
-        this.audioContext.currentTime,
-        0.015
-      );
+      const target = this.muted ? 0 : this.volume;
+      // Nilai langsung dulu supaya gain tidak pernah tertinggal nol
+      // oleh ramp yang dijadwalkan saat konteks tertahan, lalu ramp
+      // halus untuk perubahan berikutnya.
+      this.gain.gain.value = target;
+      if (this.gain.gain.setTargetAtTime) {
+        this.gain.gain.setTargetAtTime(
+          target, this.audioContext.currentTime, 0.015);
+      }
     }
+  }
+
+  outputLevel() {
+    if (!this.analyser || !this.analyserData) return null;
+    if (this.analyser.getFloatTimeDomainData) {
+      this.analyser.getFloatTimeDomainData(this.analyserData);
+    } else if (this.analyser.getByteTimeDomainData) {
+      const bytes = new Uint8Array(this.analyser.fftSize);
+      this.analyser.getByteTimeDomainData(bytes);
+      for (let i = 0; i < bytes.length; i++) {
+        this.analyserData[i] = (bytes[i] - 128) / 128;
+      }
+    } else {
+      return null;
+    }
+    let peak = 0;
+    for (let i = 0; i < this.analyserData.length; i += 8) {
+      const value = Math.abs(this.analyserData[i] || 0);
+      if (value > peak) peak = value;
+    }
+    return peak;
   }
 
   startDriftWatch() {
@@ -1515,15 +1727,142 @@ export class AudioAssist {
   }
 
   checkDrift(force) {
-    if (this.state !== 'active' || !this.audioContext || !this.anchorContext ||
-        this.video.paused || this.video.ended) return;
-    if (this.audioContext.state !== 'running') return;
+    if (this.state !== 'active' || !this.audioContext) return;
+    if (this.autoPausedForRefill) {
+      this.checkRefill();
+      return;
+    }
+    if (this.video.paused || this.video.ended) return;
+    const videoNow = this.video.currentTime || 0;
+    if (this.audioContext.state !== 'running') {
+      // Aktif tapi tertahan autoplay: pill harus bilang begitu,
+      // bukan diam bisu. Ketukan berikutnya membuka konteks.
+      this.onStatus('active', {
+        track: this.track,
+        contextState: this.audioContext.state,
+        needsUnlock: true
+      });
+      return;
+    }
+
+    // Kelaparan buffer: tidak ada audio terjadwal di depan posisi
+    // putar. Inilah pola "bunyi setelah seek lalu hilang": pasokan
+    // unduhan kalah cepat, frame terlambat dibuang, dan jam anchor
+    // tetap terlihat sinkron sehingga tidak ada pemulihan.
+    // Resync lembut melompat ke posisi sekarang lewat Cues tanpa
+    // membatalkan unduhan potongan yang sedang jalan.
+    const starved = this.scheduledUntil < videoNow + 0.4;
+    if (starved) {
+      const nowMs = Date.now();
+      if (nowMs - this.lastStarvedResyncAt < 4000 &&
+          nowMs - this.lastResyncAt < 4000) return;
+      this.lastStarvedResyncAt = nowMs;
+      this.starvedCount = (nowMs - (this.starvedWindowStart || 0) < 30000)
+        ? (this.starvedCount || 0) + 1
+        : 1;
+      this.starvedWindowStart = this.starvedCount === 1
+        ? nowMs
+        : this.starvedWindowStart;
+      if (this.starvedCount >= 3) {
+        // Kelaparan berulang: pasokan memang di bawah realtime.
+        // Jeda video sebentar untuk isi ulang buffer beberapa
+        // detik di depan, dengan indikator, daripada senyap.
+        this.beginRefill();
+        return;
+      }
+      this.resync(videoNow, 'underrun');
+      return;
+    }
+    this.checkSilentOutput(videoNow);
+
+    if (this.anchorContext == null) return;
     const rate = this.video.playbackRate || 1;
     const audioPosition = this.anchorMedia +
       (this.audioContext.currentTime - this.anchorContext) * rate;
-    const drift = audioPosition - this.video.currentTime;
-    if (syncDecision(drift, force ? 0.3 : 0.22) === 'resync') {
-      this.resync(this.video.currentTime || 0, 'drift');
+    const drift = audioPosition - videoNow;
+    if (syncDecision(drift, force ? 0.3 : 0.22) !== 'resync') return;
+    if (Math.abs(drift) <= 1.5 && this.scheduledUntil > videoNow + 1) {
+      // Drift kecil dengan buffer sehat di depan: cukup geser
+      // anchor untuk frame berikutnya. Flush penuh + batal unduhan
+      // berulang justru membuat pipa kelaparan dan senyap.
+      this.anchorMedia -= drift;
+      return;
+    }
+    if (!force && Date.now() - this.lastResyncAt < 3000) return;
+    this.resync(videoNow, 'drift');
+  }
+
+  checkSilentOutput(videoNow) {
+    if (this.muted || this.volume <= 0) return;
+    if (this.scheduledUntil < videoNow + 0.5) return;
+    if (this.lastPcmEnergy <= 0.001) return;
+    const level = this.outputLevel();
+    if (level == null) return;
+    if (level >= 0.0005) {
+      this.silentChecks = 0;
+      if (this.silentReported) {
+        this.silentReported = false;
+        this.silentResyncDone = false;
+        this.onStatus('active', {
+          track: this.track,
+          contextState: this.audioContext.state
+        });
+      }
+      return;
+    }
+    // PCM hasil dekode berenergi dan buffer terjadwal, tapi level
+    // keluaran nol berkelanjutan: jalur keluarannya yang senyap.
+    if (++this.silentChecks < 6) return;
+    this.silentChecks = 0;
+    if (!this.silentResyncDone) {
+      this.silentResyncDone = true;
+      this.unlock();
+      this.resync(videoNow, 'silent-output');
+    } else if (!this.silentReported) {
+      this.silentReported = true;
+      this.onStatus('active', {
+        track: this.track,
+        contextState: this.audioContext.state,
+        silent: true
+      });
+    }
+  }
+
+  beginRefill() {
+    if (this.autoPausedForRefill || this.video.paused) return;
+    this.autoPausedForRefill = true;
+    this.refillStartedAt = Date.now();
+    this.onStatus('active', {
+      track: this.track,
+      contextState: this.audioContext.state,
+      refilling: true
+    });
+    // Konteks ikut tertahan lewat handler pause, jadi buffer yang
+    // dijadwalkan selama isi ulang tidak bunyi mendahului video.
+    try { this.video.pause(); } catch (e) { /* abaikan */ }
+    this.resync(this.video.currentTime || 0, 'refill');
+  }
+
+  checkRefill() {
+    const videoNow = this.video.currentTime || 0;
+    const filled = this.scheduledUntil >= videoNow + 4;
+    const timedOut = Date.now() - (this.refillStartedAt || 0) > 8000;
+    if (!filled && !timedOut) return;
+    this.endRefill(true);
+  }
+
+  endRefill(resume) {
+    if (!this.autoPausedForRefill) return;
+    this.autoPausedForRefill = false;
+    this.starvedCount = 0;
+    this.onStatus('active', {
+      track: this.track,
+      contextState: this.audioContext ? this.audioContext.state : ''
+    });
+    if (resume && this.video.paused && !this.video.ended) {
+      const played = this.video.play();
+      if (played && played.catch) played.catch(() => {});
+      this.unlock();
     }
   }
 
@@ -1541,8 +1880,14 @@ export class AudioAssist {
   resync(startTime, reason) {
     if (this.destroyed || this.disabled || this.failed || !this.demuxer || !this.track) return;
     const generation = ++this.generation;
+    this.lastResyncAt = Date.now();
     this.stopSources();
-    if (this.reader) this.reader.abortPending();
+    // Hanya seek/kecepatan yang membatalkan unduhan potongan:
+    // resync drift/underrun/senyap memakai potongan yang sama,
+    // membatalkannya membuang bandwidth dan memperparah kelaparan.
+    if (this.reader && (reason === 'seek' || reason === 'ratechange')) {
+      this.reader.abortPending();
+    }
     this.pump(generation, Math.max(0, startTime || 0), reason).catch((error) => {
       if (generation === this.generation && !this.destroyed && !this.disabled) {
         this.fail(error);
@@ -1565,24 +1910,27 @@ export class AudioAssist {
       shouldStop: () => generation !== this.generation || this.destroyed || this.disabled
     });
     let scheduledAny = false;
-    let consecutiveSkips = 0;
 
     for await (const frame of iterator) {
       if (generation !== this.generation) return;
 
-      // Lewati frame lama dari cluster seek yang sudah lewat jauh.
-      if (!scheduledAny && !this.video.paused &&
+      // Lewati frame yang sudah lewat jauh dari posisi putar,
+      // SEBELUM dekode, dan selalu (bukan hanya sebelum frame
+      // pertama terjadwal). Pola lama: sekali pump tertinggal
+      // pasokan, frame terlambat terus didekode lalu dibuang di
+      // penjadwalan, pump tidak pernah mengejar, senyap permanen
+      // padahal pill aktif. Frame AC3/EAC3/DTS berdiri sendiri,
+      // melewati dekodenya aman. Saat jeda/isi ulang frame tidak
+      // dilewati: itu justru buffer yang sedang diisi.
+      if (!this.video.paused && !this.autoPausedForRefill &&
           frame.timestamp + frame.duration < this.video.currentTime - 0.35) {
-        if (++consecutiveSkips > 2000) {
-          throw assistError('sync-failed', 'Posisi audio yang dibantu tidak mengejar posisi video.');
-        }
         continue;
       }
-      consecutiveSkips = 0;
 
-      // Jangan dekode/jadwalkan terlalu jauh ke depan.
-      while (generation === this.generation && !this.video.paused &&
-             this.scheduledUntil > this.video.currentTime + 14) {
+      // Dekode mendahului posisi putar sampai ~12 detik, termasuk
+      // saat jeda/isi ulang, tapi tidak tanpa batas.
+      while (generation === this.generation &&
+             this.scheduledUntil > this.video.currentTime + 12) {
         await sleep(250);
       }
       if (generation !== this.generation) return;
@@ -1598,6 +1946,8 @@ export class AudioAssist {
           !decoded.channelData[0].length) {
         continue;
       }
+      const energy = pcmEnergy(decoded.channelData);
+      if (energy > 0) this.lastPcmEnergy = energy;
       if (this.schedule(decoded, frame)) scheduledAny = true;
     }
 
@@ -1637,6 +1987,18 @@ export class AudioAssist {
         offsetSeconds = (now + 0.02 - startAt) * rate;
         if (offsetSeconds >= duration) return false;
         startAt = now + 0.02;
+        // Re-anchor ke frame yang dipotong ini. Tanpa ini anchor
+        // basi membuat semua frame berikutnya ikut terlambat dan
+        // dibuang satu-satu: bunyi sebentar lalu senyap permanen.
+        this.anchorMedia = frame.timestamp + offsetSeconds;
+        this.anchorContext = startAt;
+      } else if (startAt > now + 30) {
+        // Anchor tertinggal jauh di masa depan (konteks tertahan
+        // lama/seek): sejajarkan ulang ke posisi video sekarang.
+        const videoNow = this.video.currentTime || 0;
+        startAt = now + 0.15 + Math.max(0, frame.timestamp - videoNow) / rate;
+        this.anchorMedia = frame.timestamp;
+        this.anchorContext = startAt;
       }
     }
 
@@ -1670,10 +2032,12 @@ export class AudioAssist {
     this.stopSources();
     this.unbindVideoEvents();
     this.unbindUnlock();
+    this.unbindContextState();
     if (this.reader) this.reader.abortPending();
     if (this.audioContext && this.audioContext.state === 'running') {
       this.audioContext.suspend().catch(() => {});
     }
+    this.endRefill(true);
     this.video.muted = this.muted;
     this.setStatus('off');
   }
@@ -1689,10 +2053,12 @@ export class AudioAssist {
     this.stopSources();
     this.unbindVideoEvents();
     this.unbindUnlock();
+    this.unbindContextState();
     if (this.reader) this.reader.abortPending();
     if (this.audioContext && this.audioContext.state === 'running') {
       this.audioContext.suspend().catch(() => {});
     }
+    this.endRefill(true);
     this.video.muted = this.muted;
     this.setStatus('failed', { error });
     this.onError(error);
@@ -1708,13 +2074,29 @@ export class AudioAssist {
     this.stopSources();
     this.unbindVideoEvents();
     this.unbindUnlock();
+    this.unbindContextState();
+    this.autoPausedForRefill = false;
     if (this.decoder) {
       try { this.decoder.free(); } catch (e) { /* abaikan */ }
       this.decoder = null;
     }
     if (this.reader) this.reader.destroy();
+    if (this.gain) {
+      try { this.gain.disconnect(); } catch (e) { /* abaikan */ }
+      this.gain = null;
+    }
+    if (this.analyser) {
+      try { this.analyser.disconnect(); } catch (e) { /* abaikan */ }
+      this.analyser = null;
+    }
     if (this.audioContext) {
-      this.audioContext.close().catch(() => {});
+      // Konteks bersama tidak ditutup: dipakai ulang putaran
+      // berikutnya dan sudah terbuka oleh gestur pemilik.
+      if (this.ownsAudioContext) {
+        this.audioContext.close().catch(() => {});
+      } else if (this.audioContext.state === 'running') {
+        this.audioContext.suspend().catch(() => {});
+      }
       this.audioContext = null;
     }
   }

@@ -30,6 +30,37 @@
   var activeSeededKey = LS_SEEDED;
   var activeSeededSubsKey = LS_SEEDED_SUBS;
 
+  /* Satu AudioContext bersama, dibuat/dibuka sinkron di gestur
+     ketukan pertama (klik Putar/pilih server termasuk). Konteks
+     yang dibuat async setelah probe bantuan audio selesai rawan
+     tertahan kebijakan autoplay: pill aktif tapi bisu. */
+  var sharedAudioContext = null;
+  function primeSharedAudioContext() {
+    if (!sharedAudioContext || sharedAudioContext.state === 'closed') {
+      var AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextClass) return null;
+      try {
+        sharedAudioContext = new AudioContextClass({ latencyHint: 'interactive' });
+      } catch (e) {
+        return null;
+      }
+    }
+    if (sharedAudioContext.state === 'suspended') {
+      try {
+        var source = sharedAudioContext.createBufferSource();
+        source.buffer = sharedAudioContext.createBuffer(
+          1, 1, sharedAudioContext.sampleRate);
+        source.connect(sharedAudioContext.destination);
+        source.start(0);
+      } catch (e) { /* abaikan */ }
+      var resumed = sharedAudioContext.resume();
+      if (resumed && resumed.catch) resumed.catch(function () {});
+    }
+    return sharedAudioContext;
+  }
+  document.addEventListener('pointerdown', primeSharedAudioContext, true);
+  document.addEventListener('keydown', primeSharedAudioContext, true);
+
   /* ---------------- Util ---------------- */
 
   function esc(s) {
@@ -3685,12 +3716,13 @@
       var startOffBtn = document.getElementById('audio-assist-off');
       if (startOffBtn) startOffBtn.hidden = false;
       applyVolume();
-      import('./audio-assist.js?v=20261224-7').then(function (mod) {
+      import('./audio-assist.js?v=20261224-8').then(function (mod) {
         if (seq !== renderSeq || startSeq !== audioAssistStartSeq ||
             (audioAssistState !== 'loading' && audioAssistState !== 'probing')) return null;
         audioAssist = new mod.AudioAssist({
           video: video,
           url: stream.url,
+          audioContext: sharedAudioContext,
           prefs: audioPrefs(),
           // Header khusus yang dinyatakan stream sendiri
           // (behaviorHints.proxyHeaders) diteruskan ke unduhan
@@ -3703,7 +3735,17 @@
               var track = (detail && detail.track) || {};
               var lang = track.languageIETF || track.language || '';
               var label = lang ? langLabel(lang) : (track.name || '');
-              assistText.textContent = 'Audio dibantu' + (label ? ' · ' + label : '');
+              var text = 'Audio dibantu' + (label ? ' · ' + label : '');
+              if (detail && detail.refilling) {
+                text += ' · mengisi audio…';
+              } else if (detail && detail.needsUnlock) {
+                text += ' · ketuk untuk suara';
+              } else if (detail && detail.silent) {
+                text += ' · keluaran senyap, ketuk pill';
+              }
+              if (assistText.textContent !== text) {
+                assistText.textContent = text;
+              }
               assistPill.hidden = false;
               applyVolume();
             } else if (state === 'off') {
@@ -3781,6 +3823,19 @@
         }
       }, 4000);
     }
+
+    // Ketukan pill/player membuka AudioContext yang tertahan
+    // autoplay lalu resync; tombol Matikan tetap mematikan.
+    assistPill.addEventListener('click', function (event) {
+      if (event.target && event.target.id === 'audio-assist-off') return;
+      primeSharedAudioContext();
+      if (audioAssist) audioAssist.unlock();
+      showControls();
+    });
+    wrap.addEventListener('pointerdown', function () {
+      primeSharedAudioContext();
+      if (audioAssist) audioAssist.unlock();
+    }, true);
 
     document.getElementById('audio-assist-off').addEventListener('click', function () {
       var assist = audioAssist;
