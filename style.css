@@ -2443,3 +2443,61 @@ body.player-mode .app { padding: 0; max-width: none; }
     transition: none !important;
   }
 }
+
+/* ---------- Bantuan audio AC3/EAC3 ---------- */
+.stream-chip.chip-assisted {
+  color: var(--accent);
+  border-color: rgba(34, 197, 94, 0.65);
+  background: rgba(34, 197, 94, 0.10);
+}
+.stream-assisted-note { color: var(--accent); }
+
+.audio-assist-pill {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 28px);
+  padding: 7px 8px 7px 12px;
+  border: 1px solid rgba(34, 197, 94, 0.65);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.72);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  backdrop-filter: blur(8px);
+}
+.audio-assist-pill[hidden] { display: none; }
+.audio-assist-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 4px rgba(34, 197, 94, 0.18);
+}
+#audio-assist-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#audio-assist-off {
+  flex: 0 0 auto;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  padding: 4px 10px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+}
+#audio-assist-off:hover,
+#audio-assist-off:focus-visible {
+  border-color: var(--accent);
+  color: var(--accent);
+}

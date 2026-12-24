@@ -111,7 +111,18 @@ ini.
 - `api/userdata.js` — sinkron pustaka/progres/ditonton/pengaturan per akun
 - `logo.svg`, `favicon.svg` — logo dan ikon Joyplay
 - `api/proxy.js` — Vercel serverless function, CORS proxy fallback
-  untuk add-on yang tidak mengirim header CORS
+  untuk add-on yang tidak mengirim header CORS; meneruskan header
+  `Range` dan mengalirkan body (streaming) untuk potongan file media
+- `audio-assist.js` — bantuan audio AC3/EAC3: parser EBML/Matroska
+  sendiri (unduhan per potongan/range), pilihan trek bahasa dari
+  metadata file, dan penjadwalan PCM lewat Web Audio mengikuti jam
+  `<video>`
+- `vendor/decode-eac3/` — komponen dekoder pihak ketiga yang
+  dimasukkan ke repo (vendor), tanpa CDN saat runtime:
+  `@audio/decode-eac3` versi **1.0.0**, lisensi **LGPL-2.1-or-later**
+  (berisi dekoder AC3/EAC3 FFmpeg; teks lisensi di
+  `vendor/decode-eac3/LICENSE` dan `LICENSE.ffmpeg`), ukuran total
+  **476.042 byte** (modul WASM-nya 442.415 byte)
 
 Tanpa build step. Deploy sebagai situs statis di Vercel (folder `api/`
 otomatis jadi serverless function).
@@ -119,7 +130,24 @@ otomatis jadi serverless function).
 ## Catatan pemutaran di browser
 
 - MP4 dan HLS (via hls.js) aman diputar.
-- MKV/HEVC atau audio AC3/DTS tertentu bisa gagal di browser,
+- Server file langsung **MKV H.264 + AC3/EAC3/DDP** yang biasanya
+  bisu di Chrome diberi label **“Audio dibantu”** di Pilih Server.
+  Saat diputar, video native dibisukan dan trek audio AC3/EAC3
+  dipilih dari metadata file mengikuti pengaturan dubbing (metadata
+  kosong: trek AC3/EAC3 pertama), didemux per potongan, didekode di
+  browser, lalu dimainkan lewat Web Audio mengikuti posisi video.
+  Indikator “Audio dibantu” dan tombol **Matikan** tampil di player.
+  Pause/seek/buffering/volume/mute mengikuti player. Bila gagal di
+  titik mana pun, bantuan mati bersih, video kembali seperti semula,
+  dan muncul saran memilih server AAC/HLS.
+- Bantuan audio hanya untuk MKV H.264 + AC3/EAC3. HEVC, DTS, HLS,
+  dan server AAC tidak disentuh. Host file harus mendukung unduhan
+  per potongan (HTTP Range), langsung atau lewat `api/proxy.js`;
+  karena audio dan video berselang-seling di dalam MKV, unduhan bisa
+  bertambah dibanding putar biasa. Ini prototipe: sinkron di HP
+  pemilik dan dukungan Range server aslinya masih perlu dibuktikan
+  lewat uji putar nyata.
+- MKV/HEVC atau audio DTS tertentu bisa gagal di browser,
   walaupun jalan di aplikasi TV.
 - Stream torrent tanpa debrid tidak bisa diputar; ditampilkan
   sebagai tidak tersedia beserta alasannya.

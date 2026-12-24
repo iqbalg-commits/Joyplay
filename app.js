@@ -494,9 +494,13 @@
     // sering bisu di Chrome Android, jadi turunkan jauh kalau browser
     // ini memang tidak bisa mendekodenya.
     var codec = streamAudioCodec(lower);
+    var assisted = (codec === 'ac3' || codec === 'eac3') &&
+      /\b(h\.?264|x264|avc)\b/.test(lower) && /\.mkv\b/.test(lower) &&
+      !browserCanDecodeAudio(codec);
     if (codec === 'aac') score += 4;
+    else if (assisted) score += 1;
     else if (codec && !browserCanDecodeAudio(codec)) score -= 8;
-    if (/\b(5\.1|7\.1)\b/.test(lower) && codec !== 'aac') score -= 2;
+    if (/\b(5\.1|7\.1)\b/.test(lower) && codec !== 'aac' && !assisted) score -= 2;
     if (/\b(2\.0|stereo)\b/.test(lower)) score += 1;
     audioPrefs().forEach(function (pref, i) {
       var weight = i === 0 ? 3 : 1.5;
@@ -505,8 +509,10 @@
         if (/\benglish\b/.test(lower) && !/hindi/.test(lower)) score += weight;
         // File dual/multi-audio: browser Chrome tidak bisa mengganti trek
         // audio file, dan trek default-nya sering Hindi. Turunkan urutannya.
-        if (/dual[ -]?audio|multi[ -]?audio|multi[ -]?language/.test(lower)) score -= weight;
-        if (/hindi/.test(lower)) score -= weight;
+        // Bantuan audio memilih trek dari metadata, jadi multi-audio
+        // tidak lagi seberisiko file langsung biasa.
+        if (!assisted && /dual[ -]?audio|multi[ -]?audio|multi[ -]?language/.test(lower)) score -= weight;
+        if (!assisted && /hindi/.test(lower)) score -= weight;
         if (isDubbedText(lower)) score -= weight;
       } else {
         var words = AUDIO_LANG_WORDS[langGroup(pref)] || [];
@@ -591,6 +597,9 @@
     function unknown(reason) {
       return { category: 'unknown', label: 'Belum tentu bisa diputar', reason: reason };
     }
+    function assisted(reason) {
+      return { category: 'assisted', label: 'Audio dibantu', reason: reason };
+    }
 
     if (!url) {
       if (stream.externalUrl) return unplayable('tautan eksternal saja');
@@ -624,6 +633,13 @@
     var audio = streamAudioCodec(scan);
 
     if (videoHevc && !caps.hevc) return unplayable('video HEVC/x265');
+    // MKV H.264 + AC3/EAC3: video diputar browser, trek audionya
+    // didemux dan didekode bantuan audio (audio-assist.js).
+    if (!isHls && container === 'mkv' && videoH264 && !videoHevc &&
+        (audio === 'ac3' || audio === 'eac3') && !caps[audio]) {
+      return assisted('MKV H.264 dengan audio ' + audio.toUpperCase() +
+        ' yang dibantu dekode di browser');
+    }
     if ((audio === 'ac3' || audio === 'eac3' || audio === 'dts') && !caps[audio]) {
       return unplayable('audio ' + audio.toUpperCase());
     }
@@ -2836,7 +2852,9 @@
     cls = cls || classifyStream(stream);
     var chipClass = cls.category === 'playable'
       ? (cls.label === 'HLS' ? 'stream-chip chip-hls' : 'stream-chip')
-      : 'stream-chip chip-warn';
+      : cls.category === 'assisted'
+        ? 'stream-chip chip-assisted'
+        : 'stream-chip chip-warn';
     var chip = '<span class="' + chipClass + '">' + esc(cls.label) + '</span>';
     var playIcon = '<span class="stream-play"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></span>';
     var body = '<span class="stream-body"><span class="stream-name">' + esc(name) + '</span>' +
@@ -2855,7 +2873,9 @@
         backHash: location.hash
       };
       var riskyCodec = streamAudioCodec(name + ' ' + title);
-      var codecWarn = riskyCodec && riskyCodec !== 'aac' && !browserCanDecodeAudio(riskyCodec);
+      var isAssisted = cls.category === 'assisted';
+      var codecWarn = !isAssisted && riskyCodec && riskyCodec !== 'aac' &&
+        !browserCanDecodeAudio(riskyCodec);
       var multiAudio = /dual[ -]?audio|multi[ -]?audio|multi[ -]?language/i.test(name + ' ' + title);
       var hindiMention = /hindi/i.test(name + ' ' + title);
       var isLast = !!(serverPickerState && serverPickerState.lastStream &&
@@ -2869,7 +2889,13 @@
           ? '<span class="stream-note stream-audio-warn">Audio ' + riskyCodec.toUpperCase() +
             ': di browser ini kemungkinan bisu. Pilih server AAC kalau ada.</span>'
           : '') +
-        (multiAudio || hindiMention
+        (isAssisted
+          ? '<span class="stream-note stream-assisted-note">Audio ' +
+            String(riskyCodec || 'ac3').toUpperCase() +
+            ' dibantu dekode di browser; trek bahasa dipilih dari metadata file ' +
+            'mengikuti pengaturan dubbing.</span>'
+          : '') +
+        (!isAssisted && (multiAudio || hindiMention)
           ? '<span class="stream-note stream-audio-warn">Multi-audio: di browser trek audionya tidak bisa diganti, ' +
             'yang bunyi trek bawaan file' + (hindiMention ? ' (sering Hindi)' : '') + '.</span>'
           : '') +
@@ -3071,6 +3097,10 @@
       '</div>' +
       '<div class="video-wrap" id="video-wrap">' +
       '<video id="video" playsinline></video>' +
+      '<div class="audio-assist-pill" id="audio-assist-pill" hidden>' +
+      '<span class="audio-assist-dot" aria-hidden="true"></span>' +
+      '<span id="audio-assist-text">Menyiapkan audio dibantu…</span>' +
+      '<button type="button" id="audio-assist-off">Matikan</button></div>' +
       '<div class="video-overlay" id="video-loading"><div><div class="spinner"></div>' +
       '<p style="margin-top:16px">Memuat stream…</p></div></div>' +
       '<div class="video-overlay" id="video-error" hidden><div>' +
@@ -3168,6 +3198,14 @@
     var iconPause = document.getElementById('icon-pause');
     var muteBtn = document.getElementById('btn-mute');
     var volumeBar = document.getElementById('volume-bar');
+    var assistPill = document.getElementById('audio-assist-pill');
+    var assistText = document.getElementById('audio-assist-text');
+    var streamClass = classifyStream(stream);
+    var needsAssist = streamClass.category === 'assisted';
+    var audioAssist = null;
+    var audioAssistState = needsAssist ? 'loading' : 'off';
+    var desiredVolume = 1;
+    var desiredMuted = false;
     var hls = null;
     var subtitleBlobUrl = null;
     var failed = false;
@@ -3194,6 +3232,12 @@
     function showError(message) {
       if (failed) return;
       failed = true;
+      if (audioAssist) {
+        try { audioAssist.destroy(); } catch (e) { /* abaikan */ }
+        audioAssist = null;
+      }
+      audioAssistState = 'off';
+      if (assistPill) assistPill.hidden = true;
       loadingEl.hidden = true;
       errorText.textContent = message;
       errorEl.hidden = false;
@@ -3258,13 +3302,89 @@
     wrap.addEventListener('mousemove', showControls);
     wrap.addEventListener('touchstart', showControls, { passive: true });
 
+    function applyVolume() {
+      video.volume = desiredVolume;
+      // Selama bantuan aktif video native dibisukan; suara keluar
+      // lewat Web Audio dengan volume/mute pilihan pengguna.
+      video.muted = (audioAssistState === 'loading' || audioAssistState === 'active')
+        ? true
+        : desiredMuted;
+      volumeBar.value = desiredMuted ? 0 : desiredVolume;
+      if (audioAssist) audioAssist.setVolume(desiredVolume, desiredMuted);
+    }
+
+    function assistFailed() {
+      if (audioAssistState === 'failed' || audioAssistState === 'off') return;
+      audioAssistState = 'failed';
+      audioAssist = null;
+      if (assistPill) assistPill.hidden = true;
+      applyVolume();
+      toast('Audio dibantu gagal untuk server ini. Video tetap jalan; ' +
+        'kalau bisu, kembali dan pilih server AAC/HLS ya.');
+      showControls();
+    }
+
+    function startAudioAssist() {
+      if (!needsAssist) return;
+      audioAssistState = 'loading';
+      assistText.textContent = 'Menyiapkan audio dibantu…';
+      assistPill.hidden = false;
+      applyVolume();
+      import('./audio-assist.js').then(function (mod) {
+        if (seq !== renderSeq || audioAssistState !== 'loading') return null;
+        audioAssist = new mod.AudioAssist({
+          video: video,
+          url: stream.url,
+          prefs: audioPrefs(),
+          onStatus: function (state, detail) {
+            if (seq !== renderSeq) return;
+            if (state === 'active') {
+              audioAssistState = 'active';
+              var track = (detail && detail.track) || {};
+              var lang = track.languageIETF || track.language || '';
+              var label = lang ? langLabel(lang) : (track.name || '');
+              assistText.textContent = 'Audio dibantu' + (label ? ' · ' + label : '');
+              assistPill.hidden = false;
+              applyVolume();
+            } else if (state === 'off') {
+              audioAssistState = 'off';
+              assistPill.hidden = true;
+              applyVolume();
+            }
+          },
+          onError: function () {
+            if (seq === renderSeq) assistFailed();
+          }
+        });
+        audioAssist.setVolume(desiredVolume, desiredMuted);
+        return audioAssist.start();
+      }).catch(function () {
+        if (seq === renderSeq) assistFailed();
+      });
+    }
+
+    document.getElementById('audio-assist-off').addEventListener('click', function () {
+      var assist = audioAssist;
+      audioAssist = null;
+      audioAssistState = 'off';
+      assistPill.hidden = true;
+      if (assist) {
+        try { assist.disable(); } catch (e) { /* abaikan */ }
+      }
+      applyVolume();
+      toast('Audio dibantu dimatikan. Kalau bisu, pilih server AAC/HLS ya.');
+      showControls();
+    });
+
     muteBtn.addEventListener('click', function () {
-      video.muted = !video.muted;
-      volumeBar.value = video.muted ? 0 : (video.volume || 1);
+      desiredMuted = !desiredMuted;
+      if (!desiredMuted && desiredVolume === 0) desiredVolume = 1;
+      applyVolume();
     });
     volumeBar.addEventListener('input', function () {
-      video.volume = Number(volumeBar.value);
-      video.muted = video.volume === 0;
+      desiredVolume = Number(volumeBar.value);
+      desiredMuted = desiredVolume === 0;
+      applyVolume();
     });
 
     document.getElementById('btn-ff').addEventListener('click', function () { seekBy(30); showControls(); });
@@ -3344,18 +3464,20 @@
         seekBy(-(event.shiftKey ? Number(currentCfg.seekShiftSeconds) || 3 : Number(currentCfg.seekSeconds) || 10));
       } else if (event.key === 'ArrowUp') {
         event.preventDefault();
-        video.volume = Math.min(1, video.volume + 0.1);
-        video.muted = false;
-        volumeBar.value = video.volume;
+        desiredVolume = Math.min(1, desiredVolume + 0.1);
+        desiredMuted = false;
+        applyVolume();
       } else if (event.key === 'ArrowDown') {
         event.preventDefault();
-        video.volume = Math.max(0, video.volume - 0.1);
-        volumeBar.value = video.volume;
+        desiredVolume = Math.max(0, desiredVolume - 0.1);
+        desiredMuted = desiredVolume === 0;
+        applyVolume();
       } else if (event.key === 'f' || event.key === 'F') {
         toggleFullscreen();
       } else if (event.key === 'm' || event.key === 'M') {
-        video.muted = !video.muted;
-        volumeBar.value = video.muted ? 0 : (video.volume || 1);
+        desiredMuted = !desiredMuted;
+        if (!desiredMuted && desiredVolume === 0) desiredVolume = 1;
+        applyVolume();
       }
       showControls();
     }
@@ -3479,7 +3601,8 @@
     video.addEventListener('playing', function () {
       loadingEl.hidden = true; syncPlayIcon();
       setTimeout(function () {
-        if (seq !== renderSeq || video.paused || video.muted || video.volume === 0) return;
+        if (seq !== renderSeq || video.paused || desiredMuted || desiredVolume === 0) return;
+        if (audioAssistState === 'loading' || audioAssistState === 'active') return;
         var decoded = video.webkitAudioDecodedByteCount;
         if (typeof decoded === 'number' && decoded === 0 && video.currentTime > 2) {
           toast('Stream ini bisu di browser (codec audio tidak didukung). Kembali dan pilih server AAC ya.');
@@ -3517,6 +3640,7 @@
     // kalau stream-nya memang memisahkan trek (HLS). File langsung di
     // Chrome tidak bisa diganti treknya, itu ditangani urutan server.
     function populateAudioTracks() {
+      if (needsAssist) return;
       var tracks = [];
       var applyTrack = null;
       if (hls && hls.audioTracks && hls.audioTracks.length) {
@@ -3551,6 +3675,8 @@
 
     var url = stream.url;
     var isHls = /\.m3u8(\?|#|$)/i.test(url);
+    applyVolume();
+    startAudioAssist();
     if (isHls && window.Hls && window.Hls.isSupported()) {
       hls = new window.Hls();
       hls.loadSource(url);
@@ -3579,6 +3705,11 @@
       document.removeEventListener('keydown', onKeydown);
       clearTimeout(hideTimer);
       saveCurrentProgress(true);
+      if (audioAssist) {
+        try { audioAssist.destroy(); } catch (e) { /* abaikan */ }
+        audioAssist = null;
+      }
+      audioAssistState = 'off';
       if (hls) { try { hls.destroy(); } catch (e) { /* abaikan */ } hls = null; }
       try { video.pause(); video.removeAttribute('src'); video.load(); } catch (e) { /* abaikan */ }
       if (subtitleBlobUrl) { URL.revokeObjectURL(subtitleBlobUrl); subtitleBlobUrl = null; }
