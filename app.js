@@ -3795,7 +3795,7 @@
         : 'Menyiapkan audio dibantu…';
       renderAssistUI();
       applyVolume();
-      import('./audio-assist.js?v=20261224-17').then(function (mod) {
+      import('./audio-assist.js?v=20261224-18').then(function (mod) {
         if (seq !== renderSeq || startSeq !== audioAssistStartSeq ||
             (audioAssistState !== 'loading' && audioAssistState !== 'probing')) return null;
         audioAssist = new mod.AudioAssist({

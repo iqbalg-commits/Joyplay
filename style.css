@@ -2853,3 +2853,10 @@ body.player-mode .app { padding: 0; max-width: none; }
     max-height: 818px;
   }
 }
+
+/* Mobile portrait: poster hero memenuhi sampai paling atas di
+   belakang logo/search melayang. Geser turun 50px hanya untuk
+   desktop; di HP portrait geseran itu menyisakan pita hitam. */
+@media (max-width: 860px) {
+  body.has-hero .spotlight-bg { object-position: 50% 50%; }
+}
