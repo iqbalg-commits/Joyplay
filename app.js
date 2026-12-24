@@ -3296,7 +3296,11 @@
       : hexToRgba(cfg.subtitleBackground, 0.75);
     styleEl.textContent =
       '.video-wrap video::cue {' +
-      'font-size:' + (1.05 * clampSubtitleSize(cfg.subtitleSize) / 100) + 'em;' +
+      // px langsung mengikuti tinggi layar perangkat, supaya
+      // perubahan ukuran selalu terlihat (em di ::cue sering
+      // diabaikan browser HP).
+      'font-size:' + Math.round(Math.max(13, Math.min(30, window.innerHeight * 0.045)) *
+        clampSubtitleSize(cfg.subtitleSize) / 100) + 'px !important;' +
       'color:' + cfg.subtitleColor + ';' +
       'background:' + bg + ';' +
       'font-weight:' + (cfg.subtitleBold ? '700' : '400') + ';' +
@@ -3304,6 +3308,9 @@
       'text-shadow:0 1px 3px rgba(0,0,0,0.9);' +
       '}';
   }
+
+  window.addEventListener('resize', applySubtitleStyle);
+  document.addEventListener('fullscreenchange', applySubtitleStyle);
 
   function hexToRgba(hex, alpha) {
     var m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ''));
@@ -3801,7 +3808,7 @@
         : 'Menyiapkan audio dibantu…';
       renderAssistUI();
       applyVolume();
-      import('./audio-assist.js?v=20261224-30').then(function (mod) {
+      import('./audio-assist.js?v=20261224-31').then(function (mod) {
         if (seq !== renderSeq || startSeq !== audioAssistStartSeq ||
             (audioAssistState !== 'loading' && audioAssistState !== 'probing')) return null;
         audioAssist = new mod.AudioAssist({

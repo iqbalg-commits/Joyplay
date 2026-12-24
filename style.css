@@ -3078,3 +3078,11 @@ body.player-locked #btn-ratio { display: none !important; }
   .subtitle-panel { grid-template-columns: minmax(130px, 42%) 1fr; gap: 14px; top: 56px; }
   .subtitle-list-item { font-size: 13.5px; padding: 8px 10px; }
 }
+
+/* Garis pengatur subtitle agak naik dan lebih kecil. */
+.subtitle-panel { top: 48px; padding: 14px 44px 14px 16px; }
+.subtitle-sliders { justify-content: flex-start; gap: 2px; }
+.subtitle-sliders label { font-size: 13px; margin-top: 6px; }
+.subtitle-sliders input[type="range"] { width: 82%; height: 20px; }
+.subtitle-sliders .subtitle-done { margin-top: 8px; padding: 7px 16px; font-size: 13.5px; }
+.subtitle-list { max-height: 38vh; }
