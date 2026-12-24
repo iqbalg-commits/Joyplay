@@ -3401,6 +3401,9 @@
           '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5v14l8-7zM16 5h2.5v14H16z"/></svg>' +
           '<span>Berikutnya</span></button>'
         : '') +
+      '<button type="button" class="control-btn control-btn-text" id="btn-ratio" aria-label="Rasio gambar film" title="Rasio: Fit / Full / Stretch">' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M16 21h3a2 2 0 0 0 2-2v-3M8 21H5a2 2 0 0 1-2-2v-3"/></svg>' +
+      '<span id="ratio-label">Fit</span></button>' +
       '<button type="button" class="control-btn" id="btn-fullscreen" aria-label="Layar penuh">' +
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>' +
       '</button>' +
@@ -3816,7 +3819,7 @@
         : 'Menyiapkan audio dibantu…';
       renderAssistUI();
       applyVolume();
-      import('./audio-assist.js?v=20261224-24').then(function (mod) {
+      import('./audio-assist.js?v=20261224-25').then(function (mod) {
         if (seq !== renderSeq || startSeq !== audioAssistStartSeq ||
             (audioAssistState !== 'loading' && audioAssistState !== 'probing')) return null;
         audioAssist = new mod.AudioAssist({
@@ -3997,6 +4000,30 @@
       if (!desiredMuted) scheduleSilenceCheck();
     });
 
+    // Rasio gambar mengikuti layar perangkat: Fit mentok salah satu
+    // sisi, Full memenuhi layar (kepotong), Stretch dipaksa semua sisi.
+    var ratioModes = ['fit', 'full', 'stretch'];
+    var ratioLabels = { fit: 'Fit', full: 'Full', stretch: 'Stretch' };
+    var ratioMode = 'fit';
+    try {
+      var savedRatio = localStorage.getItem('joyplay.ratio');
+      if (ratioModes.indexOf(savedRatio) !== -1) ratioMode = savedRatio;
+    } catch (e) { /* abaikan */ }
+    function applyRatio() {
+      wrap.classList.remove('ratio-fit', 'ratio-full', 'ratio-stretch');
+      wrap.classList.add('ratio-' + ratioMode);
+      var label = document.getElementById('ratio-label');
+      if (label) label.textContent = ratioLabels[ratioMode];
+    }
+    applyRatio();
+    document.getElementById('btn-ratio').addEventListener('click', function () {
+      var next = ratioModes[(ratioModes.indexOf(ratioMode) + 1) % ratioModes.length];
+      ratioMode = next;
+      try { localStorage.setItem('joyplay.ratio', ratioMode); } catch (e) { /* abaikan */ }
+      applyRatio();
+      toast('Rasio gambar: ' + ratioLabels[ratioMode]);
+      showControls();
+    });
     document.getElementById('btn-back10').addEventListener('click', function () { seekBy(-10); showControls(); });
     document.getElementById('btn-fwd10').addEventListener('click', function () { seekBy(10); showControls(); });
     document.getElementById('speed-select').addEventListener('change', function (event) {
