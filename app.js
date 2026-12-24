@@ -3374,6 +3374,7 @@
       '</div>' +
       '<div class="video-wrap" id="video-wrap">' +
       '<video id="video" playsinline></video>' +
+      '<div class="hold-speed" id="hold-speed" hidden>2x &gt;&gt;</div>' +
       '<div class="subtitle-render" id="subtitle-render" aria-hidden="true"><span id="subtitle-render-text"></span></div>' +
       '<div class="video-overlay" id="video-loading"><div><div class="spinner"></div>' +
       '<p style="margin-top:16px" id="video-loading-text">Memuat stream…</p></div></div>' +
@@ -3756,7 +3757,7 @@
 
     playBtn.addEventListener('click', function () { togglePlay(); showControls(); });
     video.addEventListener('click', function () {
-      if (playerLocked) return;
+      if (playerLocked || suppressTap) return;
       if (!controlsEl.classList.contains('visible')) {
         showControls();
       } else {
@@ -3765,6 +3766,41 @@
       }
     });
     video.addEventListener('dblclick', toggleFullscreen);
+    var holdTimer = null;
+    var holdActive = false;
+    var holdPrevRate = 1;
+    var suppressTap = false;
+    function endHold() {
+      clearTimeout(holdTimer);
+      holdTimer = null;
+      if (holdActive) {
+        holdActive = false;
+        video.playbackRate = holdPrevRate;
+        var ind = document.getElementById('hold-speed');
+        if (ind) ind.hidden = true;
+        suppressTap = true;
+        setTimeout(function () { suppressTap = false; }, 350);
+      }
+    }
+    wrap.addEventListener('pointerdown', function (event) {
+      if (playerLocked || video.paused) return;
+      var rect = wrap.getBoundingClientRect();
+      if (event.clientX - rect.left < rect.width * 0.55) return;
+      if (event.target.closest('button, input, select, .player-controls, .player-top')) return;
+      holdPrevRate = video.playbackRate;
+      holdTimer = setTimeout(function () {
+        holdActive = true;
+        video.playbackRate = 2;
+        var ind = document.getElementById('hold-speed');
+        if (ind) ind.hidden = false;
+      }, 450);
+    });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (name) {
+      wrap.addEventListener(name, endHold);
+    });
+    wrap.addEventListener('contextmenu', function (event) {
+      if (holdActive || holdTimer) event.preventDefault();
+    });
     wrap.addEventListener('mousemove', showControls);
 
     function applyVolume() {
