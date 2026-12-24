@@ -33,7 +33,7 @@
   /* Satu AudioContext bersama, dibuat/dibuka sinkron di gestur
      ketukan pertama (klik Putar/pilih server termasuk). Konteks
      yang dibuat async setelah probe bantuan audio selesai rawan
-     tertahan kebijakan autoplay: pill aktif tapi bisu. */
+     tertahan kebijakan autoplay: bantuan aktif tapi bisu. */
   var sharedAudioContext = null;
   function primeSharedAudioContext() {
     if (!sharedAudioContext || sharedAudioContext.state === 'closed') {
@@ -3343,10 +3343,6 @@
       '</div>' +
       '<div class="video-wrap" id="video-wrap">' +
       '<video id="video" playsinline></video>' +
-      '<div class="audio-assist-pill" id="audio-assist-pill" hidden>' +
-      '<span class="audio-assist-dot" aria-hidden="true"></span>' +
-      '<span id="audio-assist-text">Menyiapkan audio dibantu…</span>' +
-      '<button type="button" id="audio-assist-off">Matikan</button></div>' +
       '<div class="video-overlay" id="video-loading"><div><div class="spinner"></div>' +
       '<p style="margin-top:16px" id="video-loading-text">Memuat stream…</p></div></div>' +
       '<div class="video-overlay" id="video-error" hidden><div>' +
@@ -3385,6 +3381,11 @@
       '</select>' +
       '<button type="button" class="control-btn ff-btn" id="btn-ff" aria-label="Percepat maju 30 detik" title="Maju 30 detik">' +
       '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 5v14l8-7zM12 5v14l8-7z"/></svg><span>+30</span></button>' +
+      '<button type="button" class="control-btn audio-assist-btn" id="btn-audio-assist" aria-label="Bantuan audio" aria-expanded="false" hidden>' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15v-2a8 8 0 0 1 16 0v2"/><path d="M4 15a2 2 0 0 1 2 2h1a1 1 0 0 0 1-1v-4a1 1 0 0 0-1-1H6a2 2 0 0 0-2 2zM20 15a2 2 0 0 1-2 2h-1a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h1a2 2 0 0 1 2 2z"/></svg>' +
+      '<span class="audio-assist-spinner" id="audio-assist-spinner" hidden aria-hidden="true"></span>' +
+      '<span class="audio-assist-btn-label" id="audio-assist-btn-label">Audio</span>' +
+      '<span class="audio-assist-badge" id="audio-assist-badge" hidden aria-hidden="true">!</span></button>' +
       '<button type="button" class="control-btn control-btn-text" id="btn-subtitle" aria-label="Subtitle" aria-expanded="false">' +
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M6 12h4M13 12h5M6 15.5h7M16 15.5h2"/></svg>' +
       '<span>Subtitle</span></button>' +
@@ -3396,6 +3397,15 @@
       '<button type="button" class="control-btn" id="btn-fullscreen" aria-label="Layar penuh">' +
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>' +
       '</button>' +
+      '</div>' +
+      '<div class="audio-assist-panel" id="audio-assist-panel" hidden>' +
+      '<div class="subtitle-panel-head">' +
+      '<span class="audio-assist-panel-title">Bantuan audio</span>' +
+      '<button type="button" class="panel-close" id="audio-assist-close" aria-label="Tutup panel bantuan audio">' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>' +
+      '</button></div>' +
+      '<p class="audio-assist-status" id="audio-assist-text">Menyiapkan audio dibantu…</p>' +
+      '<button type="button" class="btn btn-primary audio-assist-toggle" id="audio-assist-toggle">Matikan bantuan</button>' +
       '</div>' +
       '<div class="subtitle-panel" id="subtitle-panel" hidden>' +
       '<div class="subtitle-panel-head">' +
@@ -3444,8 +3454,13 @@
     var iconPause = document.getElementById('icon-pause');
     var muteBtn = document.getElementById('btn-mute');
     var volumeBar = document.getElementById('volume-bar');
-    var assistPill = document.getElementById('audio-assist-pill');
+    var assistBtn = document.getElementById('btn-audio-assist');
+    var assistBtnLabel = document.getElementById('audio-assist-btn-label');
+    var assistSpinner = document.getElementById('audio-assist-spinner');
+    var assistBadge = document.getElementById('audio-assist-badge');
+    var assistPanel = document.getElementById('audio-assist-panel');
     var assistText = document.getElementById('audio-assist-text');
+    var assistToggle = document.getElementById('audio-assist-toggle');
     var streamClass = classifyStream(stream);
     var needsAssist = streamClass.category === 'assisted';
     // Semua file langsung non-HLS adalah kandidat probe runtime,
@@ -3460,6 +3475,15 @@
     // Alasan kegagalan probe/bantuan terakhir {code, message, at},
     // supaya sebabnya selalu bisa ditunjukkan, bukan toast bisu generik.
     var audioAssistFailure = null;
+    // Tampilan tombol bantuan audio di bar kontrol (sebelah
+    // Subtitle): label singkat + kode bahasa, status lengkapnya
+    // di panel. Tidak ada pill melayang menutupi video lagi.
+    var assistStatusText = needsAssist
+      ? 'Menyiapkan audio dibantu…'
+      : 'Audio akan diperiksa bila stream terbukti bisu. ' +
+        'Nyalakan bantuan untuk memeriksa sekarang.';
+    var assistLangCode = '';
+    var assistFlags = { refilling: false, needsUnlock: false, silent: false };
     var silenceCheckDone = false;
     var silenceTimer = null;
     var desiredVolume = 1;
@@ -3488,6 +3512,61 @@
 
     applySubtitleStyle();
 
+    // Kode bahasa singkat untuk label tombol: eng -> EN, hin -> HI.
+    function assistLangShortCode(lang) {
+      var code = String(lang || '').toLowerCase().split('-')[0];
+      var map = {
+        eng: 'EN', hin: 'HI', ind: 'ID', msa: 'MS', may: 'MS',
+        jpn: 'JA', kor: 'KO', zho: 'ZH', chi: 'ZH', spa: 'ES',
+        fra: 'FR', fre: 'FR', deu: 'DE', ger: 'DE', por: 'PT',
+        rus: 'RU', ara: 'AR', tha: 'TH', vie: 'VI', nld: 'NL',
+        dut: 'NL', ita: 'IT', tur: 'TR', tam: 'TA', tel: 'TE',
+        ben: 'BN', urd: 'UR', pan: 'PA', mar: 'MR', guj: 'GU',
+        kan: 'KN', mal: 'ML'
+      };
+      if (map[code]) return map[code];
+      return code ? code.slice(0, 2).toUpperCase() : '';
+    }
+
+    // Satu-satunya penulis tampilan tombol + panel bantuan audio.
+    function renderAssistUI() {
+      var relevant = needsAssist || probeCandidate;
+      assistBtn.hidden = !relevant;
+      if (!relevant) {
+        assistPanel.hidden = true;
+        assistBtn.setAttribute('aria-expanded', 'false');
+        return;
+      }
+      var busy = audioAssistState === 'loading' ||
+        audioAssistState === 'probing' || assistFlags.refilling;
+      var attention = audioAssistState === 'failed' ||
+        assistFlags.needsUnlock || assistFlags.silent;
+      assistBtn.classList.toggle('is-active', audioAssistState === 'active');
+      assistBtn.classList.toggle('is-busy', busy);
+      assistBtn.classList.toggle('is-failed', audioAssistState === 'failed');
+      assistBtn.classList.toggle('is-off', audioAssistState === 'off');
+      assistBtn.classList.toggle('needs-attention', attention);
+      assistSpinner.hidden = !busy;
+      assistBadge.hidden = !attention;
+      assistBtnLabel.textContent =
+        (audioAssistState === 'active' || busy) && assistLangCode
+          ? assistLangCode
+          : 'Audio';
+      assistBtn.setAttribute('aria-label', assistStatusText);
+      assistBtn.title = assistStatusText;
+      if (audioAssistFailure) {
+        assistBtn.dataset.failureCode = audioAssistFailure.code;
+      } else {
+        delete assistBtn.dataset.failureCode;
+      }
+      assistText.textContent = assistStatusText;
+      assistToggle.textContent =
+        (audioAssistState === 'active' || busy)
+          ? 'Matikan bantuan'
+          : 'Nyalakan bantuan';
+    }
+    renderAssistUI();
+
     function goBack() {
       saveCurrentProgress(true);
       if (playerState && playerState.fromServerPicker && serverPickerState) {
@@ -3508,7 +3587,8 @@
         audioAssist = null;
       }
       audioAssistState = 'off';
-      if (assistPill) assistPill.hidden = true;
+      assistBtn.hidden = true;
+      assistPanel.hidden = true;
       loadingEl.hidden = true;
       errorText.textContent = message;
       errorEl.hidden = false;
@@ -3630,7 +3710,12 @@
       clearTimeout(hideTimer);
       if (!video.paused && !video.ended) {
         hideTimer = setTimeout(function () {
-          if (!video.paused && !video.ended) controlsEl.classList.remove('visible');
+          var subPanel = document.getElementById('subtitle-panel');
+          var panelOpen = (subPanel && !subPanel.hidden) ||
+            (assistPanel && !assistPanel.hidden);
+          if (!video.paused && !video.ended && !panelOpen) {
+            controlsEl.classList.remove('visible');
+          }
         }, 3000);
       }
     }
@@ -3674,16 +3759,9 @@
         probe: !!probe,
         at: Date.now()
       };
-      if (assistPill) {
-        assistPill.hidden = false;
-        assistPill.classList.add('failed');
-        assistPill.dataset.failureCode = audioAssistFailure.code;
-        var offBtn = document.getElementById('audio-assist-off');
-        if (offBtn) offBtn.hidden = true;
-      }
-      if (assistText) {
-        assistText.textContent = 'Audio dibantu gagal: ' + reason;
-      }
+      assistFlags = { refilling: false, needsUnlock: false, silent: false };
+      assistStatusText = 'Audio dibantu gagal: ' + reason;
+      renderAssistUI();
       applyVolume();
       toast(reason + ' Video tetap jalan; ' +
         'pilih server AAC/HLS atau berlabel Audio dibantu ya.', 9000);
@@ -3707,16 +3785,13 @@
       audioAssistFailure = null;
       var startSeq = ++audioAssistStartSeq;
       audioAssistState = probe ? 'probing' : 'loading';
-      assistText.textContent = probe
+      assistFlags = { refilling: false, needsUnlock: false, silent: false };
+      assistStatusText = probe
         ? 'Memeriksa audio…'
         : 'Menyiapkan audio dibantu…';
-      assistPill.hidden = false;
-      assistPill.classList.remove('failed');
-      delete assistPill.dataset.failureCode;
-      var startOffBtn = document.getElementById('audio-assist-off');
-      if (startOffBtn) startOffBtn.hidden = false;
+      renderAssistUI();
       applyVolume();
-      import('./audio-assist.js?v=20261224-8').then(function (mod) {
+      import('./audio-assist.js?v=20261224-9').then(function (mod) {
         if (seq !== renderSeq || startSeq !== audioAssistStartSeq ||
             (audioAssistState !== 'loading' && audioAssistState !== 'probing')) return null;
         audioAssist = new mod.AudioAssist({
@@ -3735,22 +3810,28 @@
               var track = (detail && detail.track) || {};
               var lang = track.languageIETF || track.language || '';
               var label = lang ? langLabel(lang) : (track.name || '');
+              assistLangCode = assistLangShortCode(lang);
+              assistFlags = {
+                refilling: !!(detail && detail.refilling),
+                needsUnlock: !!(detail && detail.needsUnlock),
+                silent: !!(detail && detail.silent)
+              };
               var text = 'Audio dibantu' + (label ? ' · ' + label : '');
-              if (detail && detail.refilling) {
+              if (assistFlags.refilling) {
                 text += ' · mengisi audio…';
-              } else if (detail && detail.needsUnlock) {
+              } else if (assistFlags.needsUnlock) {
                 text += ' · ketuk untuk suara';
-              } else if (detail && detail.silent) {
-                text += ' · keluaran senyap, ketuk pill';
+              } else if (assistFlags.silent) {
+                text += ' · keluaran senyap, ketuk tombol ini';
               }
-              if (assistText.textContent !== text) {
-                assistText.textContent = text;
-              }
-              assistPill.hidden = false;
+              assistStatusText = text;
+              renderAssistUI();
               applyVolume();
             } else if (state === 'off') {
               audioAssistState = 'off';
-              assistPill.hidden = true;
+              assistFlags = { refilling: false, needsUnlock: false, silent: false };
+              assistStatusText = 'Audio dibantu dimatikan.';
+              renderAssistUI();
               applyVolume();
             }
           },
@@ -3824,30 +3905,57 @@
       }, 4000);
     }
 
-    // Ketukan pill/player membuka AudioContext yang tertahan
-    // autoplay lalu resync; tombol Matikan tetap mematikan.
-    assistPill.addEventListener('click', function (event) {
-      if (event.target && event.target.id === 'audio-assist-off') return;
+    // Ketukan tombol/panel/player membuka AudioContext yang
+    // tertahan autoplay lalu resync, sama seperti pill lama.
+    function unlockAssistAudio() {
       primeSharedAudioContext();
       if (audioAssist) audioAssist.unlock();
+    }
+    function closeAssistPanel() {
+      assistPanel.hidden = true;
+      assistBtn.setAttribute('aria-expanded', 'false');
+      showControls();
+    }
+    assistBtn.addEventListener('click', function () {
+      unlockAssistAudio();
+      var subPanel = document.getElementById('subtitle-panel');
+      if (subPanel) subPanel.hidden = true;
+      var subBtn = document.getElementById('btn-subtitle');
+      if (subBtn) subBtn.setAttribute('aria-expanded', 'false');
+      assistPanel.hidden = !assistPanel.hidden;
+      assistBtn.setAttribute('aria-expanded', String(!assistPanel.hidden));
+      renderAssistUI();
       showControls();
     });
-    wrap.addEventListener('pointerdown', function () {
-      primeSharedAudioContext();
-      if (audioAssist) audioAssist.unlock();
-    }, true);
+    assistPanel.addEventListener('click', unlockAssistAudio);
+    document.getElementById('audio-assist-close')
+      .addEventListener('click', closeAssistPanel);
+    wrap.addEventListener('pointerdown', unlockAssistAudio, true);
 
-    document.getElementById('audio-assist-off').addEventListener('click', function () {
-      var assist = audioAssist;
-      audioAssist = null;
-      audioAssistStartSeq += 1; // batalkan probe/bantuan yang masih dimuat
-      audioAssistState = 'off';
-      assistPill.hidden = true;
-      if (assist) {
-        try { assist.disable(); } catch (e) { /* abaikan */ }
+    assistToggle.addEventListener('click', function () {
+      unlockAssistAudio();
+      var busy = audioAssistState === 'loading' ||
+        audioAssistState === 'probing';
+      if (audioAssistState === 'active' || busy) {
+        var assist = audioAssist;
+        audioAssist = null;
+        audioAssistStartSeq += 1; // batalkan probe/bantuan yang masih dimuat
+        audioAssistState = 'off';
+        assistFlags = { refilling: false, needsUnlock: false, silent: false };
+        assistStatusText = 'Audio dibantu dimatikan.';
+        renderAssistUI();
+        if (assist) {
+          try { assist.disable(); } catch (e) { /* abaikan */ }
+        }
+        applyVolume();
+        toast('Audio dibantu dimatikan. Kalau bisu, pilih server AAC/HLS ya.');
+      } else {
+        // Nyalakan lagi untuk stream yang sama: probe/bantuan
+        // dimulai ulang dari awal.
+        audioAssistAttempted = false;
+        audioAssistFailure = null;
+        startAudioAssist(needsAssist ? 'label' : 'probe');
       }
-      applyVolume();
-      toast('Audio dibantu dimatikan. Kalau bisu, pilih server AAC/HLS ya.');
       showControls();
     });
 
@@ -3908,6 +4016,8 @@
       showControls();
     }
     subtitleBtn.addEventListener('click', function () {
+      assistPanel.hidden = true;
+      assistBtn.setAttribute('aria-expanded', 'false');
       subtitlePanel.hidden = !subtitlePanel.hidden;
       subtitleBtn.setAttribute('aria-expanded', String(!subtitlePanel.hidden));
       if (!subtitlePanel.hidden) syncPlayerSubtitleSizeUI();

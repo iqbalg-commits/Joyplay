@@ -2458,65 +2458,75 @@ body.player-mode .app { padding: 0; max-width: none; }
 }
 .stream-assisted-note { color: var(--accent); }
 
-.audio-assist-pill {
-  position: absolute;
-  top: 14px;
-  left: 14px;
-  z-index: 6;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  max-width: calc(100% - 28px);
-  padding: 7px 8px 7px 12px;
-  border: 1px solid rgba(34, 197, 94, 0.65);
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.72);
-  color: #fff;
-  font-size: 13px;
-  font-weight: 700;
-  backdrop-filter: blur(8px);
-}
-.audio-assist-pill[hidden] { display: none; }
-.audio-assist-pill.failed {
-  border-color: rgba(245, 158, 11, 0.75);
-  border-radius: 16px;
-}
-.audio-assist-pill.failed .audio-assist-dot {
-  background: #f59e0b;
-  box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.18);
-}
-.audio-assist-pill.failed #audio-assist-text {
-  overflow: visible;
-  text-overflow: clip;
-  white-space: normal;
-}
-.audio-assist-dot {
-  flex: 0 0 auto;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 0 4px rgba(34, 197, 94, 0.18);
-}
-#audio-assist-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-#audio-assist-off {
-  flex: 0 0 auto;
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
-  color: #fff;
-  padding: 4px 10px;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 700;
-}
-#audio-assist-off:hover,
-#audio-assist-off:focus-visible {
-  border-color: var(--accent);
+/* Tombol bantuan audio di bar kontrol, sebelah Subtitle.
+   Status lengkapnya di panel di atas bar, bukan pill melayang. */
+.audio-assist-btn { position: relative; flex: none; }
+.audio-assist-btn[hidden] { display: none; }
+.audio-assist-btn.is-active {
+  border-color: rgba(34, 197, 94, 0.65);
   color: var(--accent);
+}
+.audio-assist-btn.is-off { color: var(--muted); }
+.audio-assist-btn.is-failed,
+.audio-assist-btn.needs-attention {
+  border-color: rgba(245, 158, 11, 0.75);
+  color: #f59e0b;
+}
+.audio-assist-btn-label {
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+.audio-assist-spinner {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid rgba(245, 245, 245, 0.25);
+  border-top-color: var(--accent);
+  animation: audio-assist-spin 0.8s linear infinite;
+}
+.audio-assist-spinner[hidden] { display: none; }
+@keyframes audio-assist-spin { to { transform: rotate(360deg); } }
+.audio-assist-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #f59e0b;
+  color: #000;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+}
+.audio-assist-badge[hidden] { display: none; }
+.audio-assist-panel {
+  margin-top: 14px;
+  display: grid;
+  gap: 12px;
+  background: rgba(0, 0, 0, 0.94);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 16px;
+}
+.audio-assist-panel[hidden] { display: none; }
+.audio-assist-panel-title { font-size: 14px; font-weight: 800; }
+.audio-assist-status {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.audio-assist-toggle { width: 100%; }
+@media (max-width: 560px) {
+  .player-controls { padding-left: 12px; padding-right: 12px; }
+  .controls-row { gap: 3px; }
+  .control-btn { min-width: 36px; padding: 0 6px; }
+  .control-select { padding: 7px 5px; font-size: 12.5px; }
+  .ff-btn { padding: 0 5px; }
+  .audio-assist-btn-label { font-size: 11.5px; }
 }

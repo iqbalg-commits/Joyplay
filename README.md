@@ -145,14 +145,16 @@ otomatis jadi serverless function).
   metadata file mengikuti pengaturan dubbing (metadata kosong:
   trek yang bisa dibantu pertama), didemux per potongan, didekode di
   browser, lalu dimainkan lewat Web Audio mengikuti posisi video.
-  Indikator “Audio dibantu” dan tombol **Matikan** tampil di player.
+  Tombol bantuan audio di bar kontrol sebelah Subtitle menunjukkan
+  kode bahasa saat aktif; ketuk untuk panel status lengkap dan
+  tombol Matikan/Nyalakan bantuan.
   Pause/seek/buffering/volume/mute mengikuti player. Pipa buffernya
   mengunduh potongan 512 KiB dengan prefetch paralel mendahului
   demuxer, dekode mendahului posisi putar sampai ~12 detik, frame
   yang sudah lewat dilewati sebelum dekode, dan kelaparan buffer
   dipulihkan resync lembut (tanpa membatalkan unduhan) atau jeda
   isi ulang berindikator bila berulang. AudioContext bersama
-  dibuka di gestur klik supaya tidak tertahan autoplay; pill
+  dibuka di gestur klik supaya tidak tertahan autoplay; tombol/panelnya
   menyebut keadaan tertahan/senyap dan bisa diketuk untuk suara.
   Bila gagal di
   titik mana pun, bantuan mati bersih, video kembali seperti semula,
@@ -170,7 +172,7 @@ otomatis jadi serverless function).
   mis. Referer/User-Agent wajib) diteruskan ke unduhan potongan
   lewat proxy setelah disaring daftar putih (Cookie/Authorization
   tidak pernah diteruskan). Bila probe/bantuan gagal, toast dan
-  pill di player menyebut alasan spesifiknya (Range ditolak,
+  tombol/panel bantuan audio menyebut alasan spesifiknya (Range ditolak,
   HTTP upstream, file bukan MKV, codec isi file, TrueHD, timeout),
   bukan pesan bisu generik. Ini prototipe: sinkron di HP pemilik
   dan dukungan Range server aslinya masih perlu dibuktikan lewat
