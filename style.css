@@ -1631,15 +1631,21 @@ body.player-mode .app { padding: 0; max-width: none; }
   background: var(--panel-3);
   color: var(--text);
   border: 1px solid var(--line);
-  border-radius: 999px;
-  padding: 11px 20px;
+  /* Kotak membulat wajar, bukan pil 999px: radius pil pada teks
+     panjang multi-baris berubah jadi lingkaran raksasa di HP. */
+  border-radius: 18px;
+  padding: 12px 18px;
   font-size: 14px;
   font-weight: 600;
+  line-height: 1.45;
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.2s ease, transform 0.2s ease;
   z-index: 100;
-  max-width: calc(100vw - 32px);
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(560px, calc(100vw - 32px));
+  overflow-wrap: anywhere;
   text-align: center;
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }

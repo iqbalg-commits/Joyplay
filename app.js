@@ -3472,7 +3472,7 @@
       var startOffBtn = document.getElementById('audio-assist-off');
       if (startOffBtn) startOffBtn.hidden = false;
       applyVolume();
-      import('./audio-assist.js?v=20261224-4').then(function (mod) {
+      import('./audio-assist.js?v=20261224-5').then(function (mod) {
         if (seq !== renderSeq || startSeq !== audioAssistStartSeq ||
             (audioAssistState !== 'loading' && audioAssistState !== 'probing')) return null;
         audioAssist = new mod.AudioAssist({

@@ -368,8 +368,15 @@ export class HttpRangeReader {
     this.url = url;
     this.proxyUrl = options.proxyUrl || ('/api/proxy?url=' + encodeURIComponent(url));
     this.proxyHeaders = sanitizeProxyHeaders(options.proxyHeaders);
-    this.chunkSize = options.chunkSize || 2 * 1024 * 1024;
+    // Potongan cache 1 MiB: cukup besar untuk audio, cukup ringan
+    // untuk fungsi serverless proxy. Probe header MKV memakai
+    // potongan lebih kecil lagi (lihat AudioAssist.start).
+    this.chunkSize = options.chunkSize || 1024 * 1024;
     this.maxChunks = options.maxChunks || 6;
+    // Batas ukuran satu permintaan HTTP; diturunkan permanen bila
+    // potongan kecil terbukti berhasil setelah kegagalan 5xx.
+    this.maxRequestSize = null;
+    this.retryLadderDone = false;
     this.timeoutMs = options.timeoutMs || 30000;
     this.length = null;
     // Stream yang menyatakan header khusus (Referer/User-Agent wajib)
@@ -394,6 +401,14 @@ export class HttpRangeReader {
   destroy() {
     this.destroyed = true;
     this.abortPending();
+    this.cache.clear();
+  }
+
+  // Ganti ukuran potongan cache (probe kecil → putar normal).
+  // Cache dibuang karena indeks potongan berubah arti.
+  setChunkSize(chunkSize) {
+    if (!chunkSize || chunkSize === this.chunkSize) return;
+    this.chunkSize = chunkSize;
     this.cache.clear();
   }
 
@@ -478,12 +493,11 @@ export class HttpRangeReader {
     try {
       return await this.fetchRangeOnce(this.mode, offset, size);
     } catch (error) {
+      if (this.destroyed || (error && error.code === 'aborted')) throw error;
       // Kegagalan direct apa pun (CORS, HTTP 403 hotlink, Range
       // ditolak, timeout) dicoba sekali lewat proxy, yang bisa
-      // meneruskan header khusus stream. Abort karena reader
-      // ditutup/dibatalkan tidak diulang.
-      if (this.mode === 'direct' && !this.destroyed &&
-          !(error && error.code === 'aborted')) {
+      // meneruskan header khusus stream.
+      if (this.mode === 'direct') {
         this.lastDirectError = error;
         this.mode = 'proxy';
         try {
@@ -492,14 +506,81 @@ export class HttpRangeReader {
           if (proxyError && !proxyError.directError) {
             proxyError.directError = error;
           }
-          throw proxyError;
+          error = proxyError;
         }
+      }
+      // Proxy membalas 5xx (server file membalas 5xx, proxy error,
+      // atau platform membunuh fungsi): tangga percobaan terbatas.
+      if (error && error.mode === 'proxy' && error.status >= 500 &&
+          !this.retryLadderDone) {
+        return this.retryProxy5xx(offset, size, error);
       }
       throw error;
     }
   }
 
-  async fetchRangeOnce(mode, offset, size) {
+  // Tangga retry terbatas untuk 5xx jalur proxy, dijalankan sekali
+  // per reader. Varian yang berhasil menempel permanen:
+  // 1. potongan lebih kecil (512 KiB) — ringan untuk serverless dan
+  //    untuk server file yang menolak range besar;
+  // 2. header khusus dipangkas ke Referer/User-Agent saja — header
+  //    x-* / Origin / Accept aneh dari deklarasi stream kadang
+  //    membuat server file membalas 500;
+  // 3. ambil langsung dari browser — tautan file yang terikat IP
+  //    pemilik menolak diambil dari IP proxy, tapi bisa diambil
+  //    dari perangkat pemilik sendiri bila CORS mengizinkan.
+  async retryProxy5xx(offset, size, firstError) {
+    this.retryLadderDone = true;
+    const small = 512 * 1024;
+    const variants = [
+      { label: 'potongan-kecil', mode: 'proxy', maxSize: small }
+    ];
+    const stripped = {};
+    for (const name of Object.keys(this.proxyHeaders)) {
+      if (/^(referer|user-agent)$/i.test(name)) {
+        stripped[name] = this.proxyHeaders[name];
+      }
+    }
+    if (Object.keys(stripped).length <
+        Object.keys(this.proxyHeaders).length) {
+      variants.push({
+        label: 'header-dipangkas', mode: 'proxy',
+        maxSize: small, proxyHeaders: stripped
+      });
+    }
+    if (!this.lastDirectError) {
+      variants.push({ label: 'langsung', mode: 'direct', maxSize: small });
+    }
+
+    let lastError = firstError;
+    for (const variant of variants) {
+      if (this.destroyed) break;
+      try {
+        const data = await this.fetchRangeOnce(
+          variant.mode, offset, size, variant);
+        // Varian berhasil: kunci pengaturannya untuk sisa putaran.
+        this.maxRequestSize = small;
+        if (variant.proxyHeaders) this.proxyHeaders = variant.proxyHeaders;
+        if (variant.mode === 'direct') this.mode = 'direct';
+        return data;
+      } catch (error) {
+        if (error && error.code === 'aborted') throw error;
+        lastError = error;
+      }
+    }
+    // Semua varian gagal: laporkan error proxy pertama, yang paling
+    // mewakili sumber masalahnya (server file membalas 5xx / proxy
+    // error / proxy tanpa penanda), bukan error varian terakhir.
+    if (firstError && !firstError.retryError) {
+      firstError.retryError = lastError;
+    }
+    throw firstError;
+  }
+
+  async fetchRangeOnce(mode, offset, size, variant = {}) {
+    const cap = variant.maxSize || this.maxRequestSize || size;
+    const requestSize = Math.min(size, cap);
+    const declaredHeaders = variant.proxyHeaders || this.proxyHeaders;
     const controller = new AbortController();
     this.controllers.add(controller);
     let timedOut = false;
@@ -510,9 +591,12 @@ export class HttpRangeReader {
     const via = mode === 'proxy' ? 'lewat proxy' : 'langsung';
     try {
       const target = mode === 'proxy' ? this.proxyUrl : this.url;
-      const headers = { Range: `bytes=${offset}-${offset + size - 1}` };
-      if (mode === 'proxy' && Object.keys(this.proxyHeaders).length) {
-        headers['X-Joyplay-Proxy-Headers'] = encodeProxyHeaders(this.proxyHeaders);
+      const headers = {
+        Range: `bytes=${offset}-${offset + requestSize - 1}`
+      };
+      if (mode === 'proxy' && Object.keys(declaredHeaders).length) {
+        headers['X-Joyplay-Proxy-Headers'] =
+          encodeProxyHeaders(declaredHeaders);
       }
       let response;
       try {
@@ -570,11 +654,36 @@ export class HttpRangeReader {
             'Server file tidak menjawab unduhan per potongan (timeout lewat proxy).',
             { mode, status: response.status });
         }
+        // Bedakan sumber 5xx: penanda upstream berarti server file
+        // yang membalas; proxy-internal berarti proxy Joyplay yang
+        // error; 5xx proxy tanpa penanda apa pun berarti fungsi
+        // proxy dibunuh platform (timeout/memori) sebelum sempat
+        // menandai responsnya.
+        const upstreamStatus = Number(
+          response.headers.get('x-joyplay-upstream-status')) || null;
+        if (mode === 'proxy' && proxyCode === 'proxy-internal') {
+          throw assistError('proxy-internal',
+            'Proxy Joyplay error (HTTP ' + response.status +
+            ') saat mengambil potongan file.',
+            { mode, status: response.status, source: 'proxy' });
+        }
+        if (mode === 'proxy' && response.status >= 500 &&
+            upstreamStatus == null && !proxyCode) {
+          throw assistError('proxy-unmarked',
+            'Proxy Joyplay membalas HTTP ' + response.status +
+            ' tanpa penanda (fungsi proxy kemungkinan timeout ' +
+            'atau kehabisan memori).',
+            { mode, status: response.status, source: 'proxy' });
+        }
         throw assistError('upstream-http',
-          'Server file menolak unduhan per potongan ' + via +
-          ' (HTTP ' + response.status + ')' +
-          (detail && mode === 'proxy' ? ': ' + detail : '') + '.',
-          { mode, status: response.status });
+          (mode === 'proxy'
+            ? 'Server file membalas HTTP ' + response.status +
+              ' untuk unduhan per potongan lewat proxy'
+            : 'Server file menolak unduhan per potongan langsung ' +
+              '(HTTP ' + response.status + ')') +
+          (detail && mode === 'proxy' && !upstreamStatus
+            ? ': ' + detail : '') + '.',
+          { mode, status: response.status, source: 'upstream' });
       }
 
       const readBody = async () => {
@@ -635,7 +744,7 @@ export class HttpRangeReader {
           this.length = total;
         }
         const buffer = await readBody();
-        return buffer.subarray(0, size);
+        return buffer.subarray(0, requestSize);
       }
 
       // Server mengabaikan Range. Hanya terima bila file memang kecil;
@@ -644,7 +753,7 @@ export class HttpRangeReader {
       if (contentLength && contentLength <= 32 * 1024 * 1024) {
         this.length = contentLength;
         const buffer = await readBody();
-        return buffer.subarray(offset, offset + size);
+        return buffer.subarray(offset, offset + requestSize);
       }
       try { await response.body?.cancel(); } catch (e) { /* abaikan */ }
       throw assistError('range-unsupported',
@@ -1249,12 +1358,19 @@ export class AudioAssist {
     if (this.destroyed || this.disabled || this.state === 'loading' || this.state === 'active') return;
     this.setStatus('loading');
     try {
+      // Probe header MKV cukup potongan kecil: permintaan pertama
+      // tidak perlu mengunduh 1-2 MiB hanya untuk membaca metadata,
+      // dan potongan kecil lebih ringan untuk proxy serverless.
       this.reader = new HttpRangeReader(this.url, {
         proxyUrl: this.proxyUrl,
-        proxyHeaders: this.proxyHeaders
+        proxyHeaders: this.proxyHeaders,
+        chunkSize: 256 * 1024,
+        maxChunks: 8
       });
       this.demuxer = new MatroskaDemuxer(this.reader);
       await this.demuxer.init();
+      // Probe terbukti jalan: naikkan potongan untuk putaran normal.
+      this.reader.setChunkSize(1024 * 1024);
       this.track = chooseAudioTrack(this.demuxer.tracks, this.prefs);
       if (!this.track) {
         // Isi file penentu akhir: Atmos berinti EAC3/DTS sampai di
@@ -1266,8 +1382,8 @@ export class AudioAssist {
       let module;
       try {
         module = this.track.codec === 'A_DTS'
-          ? await import('./vendor/decode-dts/decode-dts.js?v=20261224-4')
-          : await import('./vendor/decode-eac3/decode-eac3.js?v=20261224-4');
+          ? await import('./vendor/decode-dts/decode-dts.js?v=20261224-5')
+          : await import('./vendor/decode-eac3/decode-eac3.js?v=20261224-5');
       } catch (error) {
         throw assistError('decoder-load',
           'Dekoder audio gagal dimuat di browser ini.', { cause: error });

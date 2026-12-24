@@ -31,7 +31,10 @@ function sanitizeProxyHeaders(headers) {
     const name = String(rawName || '').trim().toLowerCase();
     const value = String(rawValue == null ? '' : rawValue).trim();
     if (!name || !value || value.length > 1024) continue;
-    if (/[\r\n]/.test(value)) continue;
+    // Nilai header harus ByteString (latin-1) dan tanpa kontrol;
+    // karakter aneh dari deklarasi stream membuat fetch/undici
+    // melempar TypeError, jadi buang headernya, bukan permintaannya.
+    if (/[^\x20-\x7e\x80-\xff]/.test(value)) continue;
     const custom = /^x-[a-z0-9][a-z0-9-]*$/.test(name) &&
       !name.startsWith('x-forwarded-') && name !== 'x-real-ip' &&
       !name.startsWith('x-vercel-') && !name.startsWith('x-joyplay-');
@@ -103,8 +106,14 @@ async function streamBody(upstream, res, slice) {
   const reader = upstream.body.getReader();
   let position = 0;
   let remaining = slice ? slice.end - slice.start + 1 : Infinity;
+  let clientGone = false;
+  const onClose = () => {
+    clientGone = true;
+    reader.cancel().catch(() => { /* abaikan */ });
+  };
+  if (typeof res.once === 'function') res.once('close', onClose);
   try {
-    while (remaining > 0) {
+    while (remaining > 0 && !clientGone) {
       const { done, value } = await reader.read();
       if (done) break;
       let chunk = Buffer.from(value);
@@ -121,24 +130,56 @@ async function streamBody(upstream, res, slice) {
       if (chunk.length) {
         remaining -= chunk.length;
         if (!res.write(chunk)) {
-          await new Promise((resolve) => res.once('drain', resolve));
+          // Tunggu drain ATAU klien pergi; menunggu drain saja bisa
+          // menggantung fungsi sampai timeout platform (500).
+          await new Promise((resolve) => {
+            const settle = () => resolve();
+            if (typeof res.once === 'function') {
+              res.once('drain', settle);
+              res.once('close', settle);
+            } else {
+              resolve();
+            }
+          });
         }
       }
     }
   } finally {
+    if (typeof res.removeListener === 'function') {
+      res.removeListener('close', onClose);
+    }
     try { await reader.cancel(); } catch (e) { /* abaikan */ }
     try { reader.releaseLock(); } catch (e) { /* abaikan */ }
-    res.end();
+    if (!clientGone) {
+      try { res.end(); } catch (e) { /* abaikan */ }
+    }
   }
 }
 
-module.exports = async (req, res) => {
+// Header respons upstream hanya diteruskan bila bentuknya valid;
+// nilai aneh membuat res.setHeader melempar dan (di runtime Vercel)
+// bisa berubah jadi 500 tanpa penanda.
+function safeContentType(value) {
+  if (!value || typeof value !== 'string') return null;
+  const clean = value.trim();
+  if (!clean || clean.length > 255 || /[^\x20-\x7e]/.test(clean)) return null;
+  return clean;
+}
+
+function safeContentRange(value) {
+  if (!value || typeof value !== 'string') return null;
+  const clean = value.trim();
+  return /^bytes\s+(\d+-\d+|\*)\/(\d+|\*)$/i.test(clean) ? clean : null;
+}
+
+async function handleProxy(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Range, If-Range, X-Joyplay-Proxy-Headers');
   res.setHeader(
     'Access-Control-Expose-Headers',
-    'Content-Length, Content-Range, Accept-Ranges, Content-Type, X-Joyplay-Error-Code'
+    'Content-Length, Content-Range, Accept-Ranges, Content-Type, ' +
+    'X-Joyplay-Error-Code, X-Joyplay-Upstream-Status'
   );
   res.setHeader('Vary', 'Cookie, Range');
 
@@ -205,15 +246,42 @@ module.exports = async (req, res) => {
       redirect: 'follow',
       headers
     });
-    clearTimeout(timer);
 
-    const contentType = upstream.headers.get('content-type');
+    // Timer 30 detik tetap hidup selama body dialirkan: upstream
+    // yang menggantung di tengah body harus dibatalkan oleh kita
+    // (berpenanda), bukan dibunuh platform jadi 500 polos.
+
+    // Penanda sumber status: klien bisa membedakan "server file
+    // membalas HTTP 500" (ada penanda ini) dari "proxy Joyplay
+    // sendiri yang error" (X-Joyplay-Error-Code: proxy-internal,
+    // atau 5xx tanpa penanda apa pun dari platform).
+    res.setHeader('X-Joyplay-Upstream-Status', String(upstream.status));
+
+    const contentType = safeContentType(upstream.headers.get('content-type'));
     if (contentType) res.setHeader('Content-Type', contentType);
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Accept-Ranges', 'bytes');
 
     const upstreamLength = Number(upstream.headers.get('content-length')) || null;
-    const upstreamRange = upstream.headers.get('content-range');
+    const upstreamRange = safeContentRange(upstream.headers.get('content-range'));
+
+    if (upstream.status >= 400 && upstream.status !== 416) {
+      // Body error upstream bisa berupa halaman HTML raksasa; jangan
+      // dialirkan utuh. Status diteruskan apa adanya dengan penanda
+      // upstream di atas, body diganti JSON ringkas.
+      try { await upstream.body?.cancel(); } catch (e) { /* abaikan */ }
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.status(upstream.status);
+      if (req.method === 'HEAD') {
+        res.end();
+        return;
+      }
+      res.end(JSON.stringify({
+        error: 'Server file membalas HTTP ' + upstream.status + '.',
+        upstreamStatus: upstream.status
+      }));
+      return;
+    }
 
     if (upstream.status === 206 && !upstreamRange && rangeHeader &&
         req.method === 'GET') {
@@ -320,9 +388,35 @@ module.exports = async (req, res) => {
       try { res.end(); } catch (err) { /* abaikan */ }
     }
   } finally {
+    clearTimeout(timer);
     if (typeof req.removeListener === 'function') {
       req.removeListener('close', abortUpstream);
     }
+  }
+}
+
+// Pembungkus terakhir: kegagalan tak terduga di mana pun (termasuk
+// sebelum blok try utama, mis. konfigurasi auth) harus keluar
+// sebagai 500 berpenanda proxy-internal, bukan 500 polos platform
+// yang tidak bisa dibedakan dari balasan server file.
+module.exports = async (req, res) => {
+  try {
+    await handleProxy(req, res);
+  } catch (e) {
+    try {
+      if (!res.headersSent) {
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        res.setHeader(
+          'Access-Control-Expose-Headers',
+          'X-Joyplay-Error-Code, X-Joyplay-Upstream-Status'
+        );
+        res.setHeader('X-Joyplay-Error-Code', 'proxy-internal');
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(500).json({ error: 'Proxy Joyplay error.' });
+      } else {
+        res.end();
+      }
+    } catch (err) { /* respons sudah tidak bisa diselamatkan */ }
   }
 };
 
