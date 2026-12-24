@@ -3025,3 +3025,5 @@ body.player-locked .tap-seek,
 body.player-locked .player-heading,
 body.player-locked #player-back { display: none !important; }
 body.player-locked .player-top { background: none; }
+
+body.player-locked #btn-ratio { display: none !important; }

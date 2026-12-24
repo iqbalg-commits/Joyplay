@@ -3342,6 +3342,11 @@
       '<div class="player-heading"><h1 class="player-title">' + esc(playerState.contextTitle || 'Memutar') + '</h1>' +
       '<p class="player-stream-name">' + esc(stream.name || 'Stream') + '</p></div>' +
       '<span class="controls-spacer"></span>' +
+      '<button type="button" class="player-icon-btn" id="btn-ratio" aria-label="Rasio gambar film" title="Rasio gambar">' +
+      '<svg id="icon-ratio-fit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="7" y="8.5" width="10" height="7" rx="1" fill="currentColor" stroke="none"/></svg>' +
+      '<svg id="icon-ratio-full" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M16 21h3a2 2 0 0 0 2-2v-3M8 21H5a2 2 0 0 1-2-2v-3"/><rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" stroke="none"/></svg>' +
+      '<svg id="icon-ratio-stretch" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden><path d="M3 12h18M3 12l4-4M3 12l4 4M21 12l-4-4M21 12l-4 4M12 3v18M12 3L8 7M12 3l4 4M12 21l-4-4M12 21l4-4"/></svg>' +
+      '</button>' +
       '<button type="button" class="player-icon-btn" id="btn-lock" aria-label="Kunci layar" title="Kunci layar">' +
       '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5zm-3 8V7a3 3 0 1 1 6 0v3H9z"/></svg></button>' +
       '<button type="button" class="player-icon-btn" id="player-back" aria-label="Kembali" title="Kembali">' +
@@ -3389,8 +3394,8 @@
       '<button type="button" class="control-btn" id="btn-speed" aria-label="Kecepatan putar" title="Kecepatan putar">' +
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14a8 8 0 1 1 16 0"/><path d="M12 14l4-4"/><circle cx="12" cy="14" r="1.6" fill="currentColor" stroke="none"/></svg>' +
       '</button>' +
-      '<button type="button" class="control-btn" id="btn-ratio" aria-label="Rasio gambar film" title="Rasio gambar">' +
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M16 21h3a2 2 0 0 0 2-2v-3M8 21H5a2 2 0 0 1-2-2v-3"/></svg>' +
+      '<button type="button" class="control-btn" id="btn-fullscreen" aria-label="Layar penuh" title="Layar penuh">' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>' +
       '</button>' +
       '<span class="controls-spacer"></span>' +
       '<span class="time-label" id="time-label">0:00 / 0:00</span>' +
@@ -3807,7 +3812,7 @@
         : 'Menyiapkan audio dibantu…';
       renderAssistUI();
       applyVolume();
-      import('./audio-assist.js?v=20261224-27').then(function (mod) {
+      import('./audio-assist.js?v=20261224-28').then(function (mod) {
         if (seq !== renderSeq || startSeq !== audioAssistStartSeq ||
             (audioAssistState !== 'loading' && audioAssistState !== 'probing')) return null;
         audioAssist = new mod.AudioAssist({
@@ -3989,6 +3994,10 @@
       wrap.classList.remove('ratio-fit', 'ratio-full', 'ratio-stretch');
       wrap.classList.add('ratio-' + ratioMode);
       document.getElementById('btn-ratio').classList.toggle('is-on', ratioMode !== 'fit');
+      ['fit', 'full', 'stretch'].forEach(function (mode) {
+        var icon = document.getElementById('icon-ratio-' + mode);
+        if (icon) icon.hidden = mode !== ratioMode;
+      });
     }
     applyRatio();
     document.getElementById('btn-ratio').addEventListener('click', function () {
@@ -4011,6 +4020,7 @@
       showControls();
     });
     document.getElementById('btn-server').addEventListener('click', goBack);
+    document.getElementById('btn-fullscreen').addEventListener('click', function () { toggleFullscreen(); showControls(); });
 
     function lockLandscape() {
       try {
