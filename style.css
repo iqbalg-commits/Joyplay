@@ -2724,10 +2724,10 @@ body.player-mode .app { padding: 0; max-width: none; }
     left: 0;
     right: 0;
     z-index: 60;
-    background: linear-gradient(to bottom, rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0));
+    background: linear-gradient(to bottom, rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0) 160%);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
-    border-bottom: 1px solid transparent;
+    border-bottom: none;
     text-shadow: 0 1px 10px rgba(0, 0, 0, 0.65);
     transition: background 0.35s ease, border-color 0.35s ease;
   }
@@ -2735,7 +2735,7 @@ body.player-mode .app { padding: 0; max-width: none; }
     background: rgba(0, 0, 0, 0.78);
     backdrop-filter: blur(16px) saturate(1.2);
     -webkit-backdrop-filter: blur(16px) saturate(1.2);
-    border-bottom-color: rgba(255, 255, 255, 0.08);
+    border-bottom: none;
     text-shadow: none;
   }
   .top-link { color: #e5e5e5; }
@@ -2756,5 +2756,14 @@ body.player-mode .app { padding: 0; max-width: none; }
      dari paling atas, hero masuk ke bawah bar transparan. */
   .app { padding-top: 92px; }
   body.has-hero .app { padding-top: 0; }
-  body.has-hero .spotlight { margin-top: 0; }
+  /* Hero dipertinggi setinggi bar (68px) ke atas: latar poster
+     memanjang ke belakang bar transparan, isi poster tidak
+     bergeser naik dan bagian atasnya tidak kepotong bar. */
+  body.has-hero .spotlight {
+    margin-top: 0;
+    aspect-ratio: auto;
+    height: calc(100vw * 7 / 16 + 68px);
+    max-height: 828px;
+  }
+  body.has-hero .spotlight-inner { padding-top: 100px; }
 }
