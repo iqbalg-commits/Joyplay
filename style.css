@@ -2766,4 +2766,7 @@ body.player-mode .app { padding: 0; max-width: none; }
     max-height: 828px;
   }
   body.has-hero .spotlight-inner { padding-top: 100px; }
+  /* Poster digeser turun 50px tanpa mengubah rasio: bagian atas
+     gambar yang tadinya kepotong bar jadi terlihat. */
+  body.has-hero .spotlight-bg { object-position: 50% calc(50% + 50px); }
 }
