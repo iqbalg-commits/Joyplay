@@ -2908,3 +2908,13 @@ body.topbar-solid .topbar {
 @media (max-width: 860px) {
   body.topbar-solid .topbar { padding-left: 30px; padding-right: 30px; }
 }
+
+/* Isi pill digeser turun setengah inset atas supaya logo dan ikon
+   pencarian simetris atas-bawah di dalam pill. */
+.topbar { transition: background 0.5s ease, clip-path 0.55s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.5s ease, padding 0.55s cubic-bezier(0.22, 1, 0.36, 1); }
+@media (min-width: 861px) {
+  body.topbar-solid .topbar { padding-top: 20px; }
+}
+@media (max-width: 860px) {
+  body.topbar-solid .topbar { padding-top: 18px; }
+}
