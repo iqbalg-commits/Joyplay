@@ -1699,6 +1699,7 @@
       }
 
       el.hidden = false;
+      updateTopbar();
       el.classList.remove('dragging', 'transitioning');
       el.innerHTML =
         '<div class="spotlight-viewport">' +
@@ -3794,7 +3795,7 @@
         : 'Menyiapkan audio dibantu…';
       renderAssistUI();
       applyVolume();
-      import('./audio-assist.js?v=20261224-10').then(function (mod) {
+      import('./audio-assist.js?v=20261224-11').then(function (mod) {
         if (seq !== renderSeq || startSeq !== audioAssistStartSeq ||
             (audioAssistState !== 'loading' && audioAssistState !== 'probing')) return null;
         audioAssist = new mod.AudioAssist({
@@ -5143,6 +5144,32 @@
     });
   }
 
+  // Bar atas desktop: transparan menutupi hero di puncak Beranda,
+  // hitam blur setelah scroll melewati hero (ala Idlix). Halaman
+  // tanpa hero selalu hitam blur.
+  var topbarTicking = false;
+  function updateTopbar() {
+    var hero = document.getElementById('spotlight');
+    var hasHero = !!(hero && !hero.hidden && hero.offsetHeight > 0);
+    document.body.classList.toggle('has-hero', hasHero);
+    var solid = true;
+    if (hasHero) {
+      var heroBottom = hero.getBoundingClientRect().bottom + window.scrollY;
+      solid = window.scrollY > heroBottom - 68;
+    }
+    document.body.classList.toggle('topbar-solid', solid);
+  }
+  function queueTopbarUpdate() {
+    if (topbarTicking) return;
+    topbarTicking = true;
+    window.requestAnimationFrame(function () {
+      topbarTicking = false;
+      updateTopbar();
+    });
+  }
+  window.addEventListener('scroll', queueTopbarUpdate, { passive: true });
+  window.addEventListener('resize', queueTopbarUpdate);
+
   function route() {
     if (!appReady) return;
     if (cleanupView) {
@@ -5178,6 +5205,7 @@
     } else {
       viewHome();
     }
+    updateTopbar();
   }
 
   function renderProfile() {
