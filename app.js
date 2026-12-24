@@ -3394,7 +3394,7 @@
       '<button type="button" class="tap-seek-btn" id="btn-back10" aria-label="Mundur 10 detik"><span>&lt;&lt; 10s</span></button>' +
       '<button type="button" class="center-play-btn" id="btn-play" aria-label="Putar / jeda">' +
       '<svg id="icon-play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>' +
-      '<svg id="icon-pause" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" hidden><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>' +
+      '<svg id="icon-pause" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style="display:none"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>' +
       '</button>' +
       '<button type="button" class="tap-seek-btn" id="btn-fwd10" aria-label="Maju 10 detik"><span>10s &gt;&gt;</span></button>' +
       '</div>' +
