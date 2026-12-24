@@ -2974,3 +2974,54 @@ body.topbar-solid .topbar {
 .video-wrap.ratio-fit video { object-fit: contain; }
 .video-wrap.ratio-full video { object-fit: cover; }
 .video-wrap.ratio-stretch video { object-fit: fill; }
+
+/* Player rapi ala referensi: ikon saja tanpa kata, warna hijau
+   saat aktif. Atas kanan gembok + kembali, tengah play/pause
+   diapit 10 detik, bawah sub/audio/server/speed/ratio + waktu. */
+.player-shell { position: relative; }
+.player-top {
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  z-index: 6;
+  padding: 14px 20px 30px;
+  background: linear-gradient(to bottom, rgba(0,0,0,0.75), rgba(0,0,0,0));
+  pointer-events: none;
+}
+.player-top .player-icon-btn { pointer-events: auto; }
+.player-icon-btn {
+  width: 42px; height: 42px;
+  display: grid; place-items: center;
+  border: none; background: transparent;
+  color: #fff; border-radius: 50%;
+  filter: drop-shadow(0 1px 6px rgba(0,0,0,0.7));
+}
+.player-icon-btn svg { width: 24px; height: 24px; }
+.player-icon-btn.is-on { color: var(--accent); }
+.tap-seek { justify-content: center; gap: 16%; padding: 0; }
+.center-play-btn {
+  width: 72px; height: 72px;
+  border: none; background: transparent; color: #fff;
+  display: grid; place-items: center;
+  pointer-events: none; opacity: 0.92;
+  filter: drop-shadow(0 2px 10px rgba(0,0,0,0.8));
+}
+.center-play-btn svg { width: 54px; height: 54px; }
+.video-wrap.controls-visible .center-play-btn { pointer-events: auto; }
+.controls-row { flex-wrap: nowrap; gap: 6px; }
+.controls-row .control-btn {
+  min-width: 44px; height: 44px; padding: 0;
+  border: none; background: transparent; color: #fff;
+  filter: drop-shadow(0 1px 6px rgba(0,0,0,0.7));
+}
+.controls-row .control-btn svg { width: 25px; height: 25px; }
+.controls-row .control-btn.is-on,
+.controls-row .control-btn.is-active { color: var(--accent); }
+.controls-row .control-btn.is-failed,
+.controls-row .control-btn.needs-attention { color: #facc15; }
+.controls-row .time-label { min-width: 0; font-size: 14px; color: #fff; }
+.seek-row { margin-bottom: 4px; }
+body.player-locked .player-controls,
+body.player-locked .tap-seek,
+body.player-locked .player-heading,
+body.player-locked #player-back { display: none !important; }
+body.player-locked .player-top { background: none; }

@@ -3338,12 +3338,14 @@
 
     app.innerHTML =
       '<div class="player-shell">' +
-      '<div class="player-top">' +
-      '<button type="button" class="player-back" id="player-back">' +
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg>' +
-      '<span>Kembali</span></button>' +
+      '<div class="player-top" id="player-top">' +
       '<div class="player-heading"><h1 class="player-title">' + esc(playerState.contextTitle || 'Memutar') + '</h1>' +
       '<p class="player-stream-name">' + esc(stream.name || 'Stream') + '</p></div>' +
+      '<span class="controls-spacer"></span>' +
+      '<button type="button" class="player-icon-btn" id="btn-lock" aria-label="Kunci layar" title="Kunci layar">' +
+      '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5zm-3 8V7a3 3 0 1 1 6 0v3H9z"/></svg></button>' +
+      '<button type="button" class="player-icon-btn" id="player-back" aria-label="Kembali" title="Kembali">' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5m6-7-7 7 7 7"/></svg></button>' +
       '</div>' +
       '<div class="video-wrap" id="video-wrap">' +
       '<video id="video" playsinline></video>' +
@@ -3363,50 +3365,35 @@
       '</div></div>' +
       '<div class="tap-seek" id="tap-seek">' +
       '<button type="button" class="tap-seek-btn" id="btn-back10" aria-label="Mundur 10 detik"><span>&lt;&lt; 10s</span></button>' +
+      '<button type="button" class="center-play-btn" id="btn-play" aria-label="Putar / jeda">' +
+      '<svg id="icon-play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>' +
+      '<svg id="icon-pause" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" hidden><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>' +
+      '</button>' +
       '<button type="button" class="tap-seek-btn" id="btn-fwd10" aria-label="Maju 10 detik"><span>10s &gt;&gt;</span></button>' +
       '</div>' +
       '<div class="player-controls" id="player-controls">' +
       '<div class="seek-row">' +
-      '<span class="time-label" id="time-current">0:00</span>' +
       '<input type="range" id="seek-bar" class="seek-bar" min="0" max="1000" value="0" step="1" aria-label="Posisi video">' +
-      '<span class="time-label" id="time-duration">0:00</span>' +
       '</div>' +
       '<div class="controls-row">' +
-      '<button type="button" class="control-btn" id="btn-play" aria-label="Putar / jeda">' +
-      '<svg id="icon-play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>' +
-      '<svg id="icon-pause" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" hidden><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>' +
+      '<button type="button" class="control-btn" id="btn-subtitle" aria-label="Subtitle" title="Subtitle" aria-expanded="false">' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M6 12h4M13 12h5M6 15.5h7M16 15.5h2"/></svg>' +
       '</button>' +
-      '<button type="button" class="control-btn" id="btn-mute" aria-label="Suara">' +
-      '<svg id="icon-sound" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.4 5.6a9 9 0 0 1 0 12.8"/></svg>' +
-      '<svg id="icon-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="M4 4l16 16" stroke-width="2.4"/></svg>' +
-      '</button>' +
-      '<input type="range" id="volume-bar" class="volume-bar" min="0" max="1" step="0.05" value="1" aria-label="Volume">' +
-      '<span class="controls-spacer"></span>' +
-      '<label class="control-label" for="speed-select">Kecepatan</label>' +
-      '<select id="speed-select" class="control-select" aria-label="Kecepatan putar">' +
-      [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map(function (rate) {
-        return '<option value="' + rate + '"' + (rate === 1 ? ' selected' : '') + '>' + rate + 'x</option>';
-      }).join('') +
-      '</select>' +
-      '<button type="button" class="control-btn audio-assist-btn" id="btn-audio-assist" aria-label="Bantuan audio" aria-expanded="false" hidden>' +
+      '<button type="button" class="control-btn audio-assist-btn" id="btn-audio-assist" aria-label="Bantuan audio" title="Bantuan audio" aria-expanded="false" hidden>' +
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15v-2a8 8 0 0 1 16 0v2"/><path d="M4 15a2 2 0 0 1 2 2h1a1 1 0 0 0 1-1v-4a1 1 0 0 0-1-1H6a2 2 0 0 0-2 2zM20 15a2 2 0 0 1-2 2h-1a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h1a2 2 0 0 1 2 2z"/></svg>' +
       '<span class="audio-assist-spinner" id="audio-assist-spinner" hidden aria-hidden="true"></span>' +
-      '<span class="audio-assist-btn-label" id="audio-assist-btn-label">Audio</span>' +
       '<span class="audio-assist-badge" id="audio-assist-badge" hidden aria-hidden="true">!</span></button>' +
-      '<button type="button" class="control-btn control-btn-text" id="btn-subtitle" aria-label="Subtitle" aria-expanded="false">' +
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M6 12h4M13 12h5M6 15.5h7M16 15.5h2"/></svg>' +
-      '<span>Subtitle</span></button>' +
-      (nextVideo
-        ? '<button type="button" class="control-btn control-btn-text" id="btn-next" aria-label="Episode berikutnya">' +
-          '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5v14l8-7zM16 5h2.5v14H16z"/></svg>' +
-          '<span>Berikutnya</span></button>'
-        : '') +
-      '<button type="button" class="control-btn control-btn-text" id="btn-ratio" aria-label="Rasio gambar film" title="Rasio: Fit / Full / Stretch">' +
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M16 21h3a2 2 0 0 0 2-2v-3M8 21H5a2 2 0 0 1-2-2v-3"/></svg>' +
-      '<span id="ratio-label">Fit</span></button>' +
-      '<button type="button" class="control-btn" id="btn-fullscreen" aria-label="Layar penuh">' +
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>' +
+      '<button type="button" class="control-btn" id="btn-server" aria-label="Pilih server" title="Pilih server">' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.5 19a4.5 4.5 0 0 0 .4-8.98A6 6 0 0 0 6.2 8.6 4.8 4.8 0 0 0 7 18.1"/></svg>' +
       '</button>' +
+      '<button type="button" class="control-btn" id="btn-speed" aria-label="Kecepatan putar" title="Kecepatan putar">' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14a8 8 0 1 1 16 0"/><path d="M12 14l4-4"/><circle cx="12" cy="14" r="1.6" fill="currentColor" stroke="none"/></svg>' +
+      '</button>' +
+      '<button type="button" class="control-btn" id="btn-ratio" aria-label="Rasio gambar film" title="Rasio gambar">' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M16 21h3a2 2 0 0 0 2-2v-3M8 21H5a2 2 0 0 1-2-2v-3"/></svg>' +
+      '</button>' +
+      '<span class="controls-spacer"></span>' +
+      '<span class="time-label" id="time-label">0:00 / 0:00</span>' +
       '</div>' +
       '<div class="audio-assist-panel" id="audio-assist-panel" hidden>' +
       '<div class="subtitle-panel-head">' +
@@ -3457,15 +3444,11 @@
     var errorText = document.getElementById('video-error-text');
     var controlsEl = document.getElementById('player-controls');
     var seekBar = document.getElementById('seek-bar');
-    var timeCurrent = document.getElementById('time-current');
-    var timeDuration = document.getElementById('time-duration');
+    var timeLabel = document.getElementById('time-label');
     var playBtn = document.getElementById('btn-play');
     var iconPlay = document.getElementById('icon-play');
     var iconPause = document.getElementById('icon-pause');
-    var muteBtn = document.getElementById('btn-mute');
-    var volumeBar = document.getElementById('volume-bar');
     var assistBtn = document.getElementById('btn-audio-assist');
-    var assistBtnLabel = document.getElementById('audio-assist-btn-label');
     var assistSpinner = document.getElementById('audio-assist-spinner');
     var assistBadge = document.getElementById('audio-assist-badge');
     var assistPanel = document.getElementById('audio-assist-panel');
@@ -3558,10 +3541,6 @@
       assistBtn.classList.toggle('needs-attention', attention);
       assistSpinner.hidden = !busy;
       assistBadge.hidden = !attention;
-      assistBtnLabel.textContent =
-        (audioAssistState === 'active' || busy) && assistLangCode
-          ? assistLangCode
-          : 'Audio';
       assistBtn.setAttribute('aria-label', assistStatusText);
       assistBtn.title = assistStatusText;
       if (audioAssistFailure) {
@@ -3587,6 +3566,21 @@
       }
     }
     document.getElementById('player-back').addEventListener('click', goBack);
+    var playerLocked = false;
+    var lockBtn = document.getElementById('btn-lock');
+    lockBtn.addEventListener('click', function () {
+      playerLocked = !playerLocked;
+      document.body.classList.toggle('player-locked', playerLocked);
+      lockBtn.classList.toggle('is-on', playerLocked);
+      lockBtn.setAttribute('aria-label', playerLocked ? 'Buka kunci layar' : 'Kunci layar');
+      if (playerLocked) {
+        controlsEl.classList.remove('visible');
+        wrap.classList.remove('controls-visible');
+        toast('Layar dikunci. Ketuk gembok untuk membuka.');
+      } else {
+        showControls();
+      }
+    });
     document.getElementById('video-error-back').addEventListener('click', goBack);
 
     function showError(message) {
@@ -3719,6 +3713,7 @@
     }
 
     function showControls() {
+      if (playerLocked) return;
       controlsEl.classList.add('visible');
       wrap.classList.add('controls-visible');
       clearTimeout(hideTimer);
@@ -3746,6 +3741,7 @@
 
     playBtn.addEventListener('click', function () { togglePlay(); showControls(); });
     video.addEventListener('click', function () {
+      if (playerLocked) return;
       if (!controlsEl.classList.contains('visible')) {
         showControls();
       } else {
@@ -3763,14 +3759,6 @@
       video.muted = (audioAssistState === 'loading' || audioAssistState === 'active')
         ? true
         : desiredMuted;
-      volumeBar.value = desiredMuted ? 0 : desiredVolume;
-      var isMuted = desiredMuted || desiredVolume === 0;
-      var iconSound = document.getElementById('icon-sound');
-      var iconMuted = document.getElementById('icon-muted');
-      if (iconSound) iconSound.hidden = isMuted;
-      if (iconMuted) iconMuted.hidden = !isMuted;
-      muteBtn.classList.toggle('is-muted', isMuted);
-      muteBtn.setAttribute('aria-label', isMuted ? 'Suara bisu, nyalakan' : 'Suara');
       if (audioAssist) audioAssist.setVolume(desiredVolume, desiredMuted);
     }
 
@@ -3819,7 +3807,7 @@
         : 'Menyiapkan audio dibantu…';
       renderAssistUI();
       applyVolume();
-      import('./audio-assist.js?v=20261224-25').then(function (mod) {
+      import('./audio-assist.js?v=20261224-26').then(function (mod) {
         if (seq !== renderSeq || startSeq !== audioAssistStartSeq ||
             (audioAssistState !== 'loading' && audioAssistState !== 'probing')) return null;
         audioAssist = new mod.AudioAssist({
@@ -3987,18 +3975,6 @@
       showControls();
     });
 
-    muteBtn.addEventListener('click', function () {
-      desiredMuted = !desiredMuted;
-      if (!desiredMuted && desiredVolume === 0) desiredVolume = 1;
-      applyVolume();
-      if (!desiredMuted) scheduleSilenceCheck();
-    });
-    volumeBar.addEventListener('input', function () {
-      desiredVolume = Number(volumeBar.value);
-      desiredMuted = desiredVolume === 0;
-      applyVolume();
-      if (!desiredMuted) scheduleSilenceCheck();
-    });
 
     // Rasio gambar mengikuti layar perangkat: Fit mentok salah satu
     // sisi, Full memenuhi layar (kepotong), Stretch dipaksa semua sisi.
@@ -4012,8 +3988,7 @@
     function applyRatio() {
       wrap.classList.remove('ratio-fit', 'ratio-full', 'ratio-stretch');
       wrap.classList.add('ratio-' + ratioMode);
-      var label = document.getElementById('ratio-label');
-      if (label) label.textContent = ratioLabels[ratioMode];
+      document.getElementById('btn-ratio').classList.toggle('is-on', ratioMode !== 'fit');
     }
     applyRatio();
     document.getElementById('btn-ratio').addEventListener('click', function () {
@@ -4026,9 +4001,16 @@
     });
     document.getElementById('btn-back10').addEventListener('click', function () { seekBy(-10); showControls(); });
     document.getElementById('btn-fwd10').addEventListener('click', function () { seekBy(10); showControls(); });
-    document.getElementById('speed-select').addEventListener('change', function (event) {
-      video.playbackRate = Number(event.target.value) || 1;
+    var speedSteps = [1, 1.25, 1.5, 1.75, 2, 0.5, 0.75];
+    document.getElementById('btn-speed').addEventListener('click', function () {
+      var idx = speedSteps.indexOf(video.playbackRate);
+      var next = speedSteps[(idx + 1) % speedSteps.length];
+      video.playbackRate = next;
+      this.classList.toggle('is-on', next !== 1);
+      toast('Kecepatan ' + next + 'x');
+      showControls();
     });
+    document.getElementById('btn-server').addEventListener('click', goBack);
 
     function lockLandscape() {
       try {
@@ -4059,7 +4041,6 @@
     document.addEventListener('fullscreenchange', function () {
       if (!document.fullscreenElement) unlockOrientation();
     });
-    document.getElementById('btn-fullscreen').addEventListener('click', toggleFullscreen);
 
     var subtitleBtn = document.getElementById('btn-subtitle');
     var subtitlePanel = document.getElementById('subtitle-panel');
@@ -4126,7 +4107,7 @@
     seekBar.addEventListener('input', function () {
       scrubbing = true;
       if (isFinite(video.duration) && video.duration > 0) {
-        timeCurrent.textContent = formatClock(Number(seekBar.value) / 1000 * video.duration);
+        timeLabel.textContent = formatClock(Number(seekBar.value) / 1000 * video.duration) + ' / ' + formatClock(video.duration);
       }
     });
     seekBar.addEventListener('change', function () {
@@ -4140,9 +4121,8 @@
     function updateSeekUI() {
       var duration = video.duration;
       if (!isFinite(duration) || duration <= 0) return;
-      timeDuration.textContent = formatClock(duration);
       if (!scrubbing) {
-        timeCurrent.textContent = formatClock(video.currentTime);
+        timeLabel.textContent = formatClock(video.currentTime) + ' / ' + formatClock(duration);
         seekBar.value = Math.round(video.currentTime / duration * 1000);
       }
       var buffered = 0;
