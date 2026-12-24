@@ -1382,8 +1382,8 @@ export class AudioAssist {
       let module;
       try {
         module = this.track.codec === 'A_DTS'
-          ? await import('./vendor/decode-dts/decode-dts.js?v=20261224-6')
-          : await import('./vendor/decode-eac3/decode-eac3.js?v=20261224-6');
+          ? await import('./vendor/decode-dts/decode-dts.js?v=20261224-7')
+          : await import('./vendor/decode-eac3/decode-eac3.js?v=20261224-7');
       } catch (error) {
         throw assistError('decoder-load',
           'Dekoder audio gagal dimuat di browser ini.', { cause: error });

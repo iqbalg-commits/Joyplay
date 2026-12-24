@@ -15,6 +15,13 @@
 // daftar putih di sini. Cookie/Authorization klien tidak pernah
 // diteruskan. Kegagalan proxy sendiri ditandai header
 // X-Joyplay-Error-Code supaya klien bisa menampilkan alasan spesifik.
+//
+// Mode media (query media=1, dipakai elemen <video> yang host-nya
+// mewajibkan header khusus atau menolak muatan langsung): Range
+// dari elemen video diteruskan apa adanya, tapi satu respons
+// dibatasi MAX_MEDIA_CHUNK byte supaya satu invokasi fungsi
+// serverless tidak mengalirkan file film utuh; elemen video akan
+// meminta potongan berikutnya sendiri, seek tetap bekerja.
 
 const { getAuthConfig, getSessionUsername } = require('./_auth');
 
@@ -98,7 +105,9 @@ function parseSingleRange(header, totalLength) {
   return { start, end };
 }
 
-async function streamBody(upstream, res, slice) {
+const MAX_MEDIA_CHUNK = 8 * 1024 * 1024;
+
+async function streamBody(upstream, res, slice, onActivity) {
   if (!upstream.body) {
     res.end();
     return;
@@ -116,6 +125,7 @@ async function streamBody(upstream, res, slice) {
     while (remaining > 0 && !clientGone) {
       const { done, value } = await reader.read();
       if (done) break;
+      if (onActivity) onActivity();
       let chunk = Buffer.from(value);
       if (slice) {
         const chunkStart = position;
@@ -132,8 +142,16 @@ async function streamBody(upstream, res, slice) {
         if (!res.write(chunk)) {
           // Tunggu drain ATAU klien pergi; menunggu drain saja bisa
           // menggantung fungsi sampai timeout platform (500).
+          // Kedua listener dibersihkan saat salah satu menang, kalau
+          // tidak listener close menumpuk di streaming video panjang.
           await new Promise((resolve) => {
-            const settle = () => resolve();
+            const settle = () => {
+              if (typeof res.removeListener === 'function') {
+                res.removeListener('drain', settle);
+                res.removeListener('close', settle);
+              }
+              resolve();
+            };
             if (typeof res.once === 'function') {
               res.once('drain', settle);
               res.once('close', settle);
@@ -170,6 +188,42 @@ function safeContentRange(value) {
   if (!value || typeof value !== 'string') return null;
   const clean = value.trim();
   return /^bytes\s+(\d+-\d+|\*)\/(\d+|\*)$/i.test(clean) ? clean : null;
+}
+
+// Host file sering membalas application/octet-stream untuk MKV;
+// elemen video lebih yakin memuatnya bila Content-Type menyebut
+// kontainernya. Hanya dipakai mode media dan hanya mengganti tipe
+// generik/kosong, tidak menimpa tipe spesifik dari upstream.
+function mediaContentType(url, upstreamType) {
+  const generic = !upstreamType ||
+    /^(application\/octet-stream|binary\/octet-stream|application\/x-download)\b/i
+      .test(upstreamType);
+  if (!generic) return upstreamType;
+  const path = url.pathname.toLowerCase();
+  if (path.endsWith('.mkv')) return 'video/x-matroska';
+  if (path.endsWith('.mp4') || path.endsWith('.m4v')) return 'video/mp4';
+  if (path.endsWith('.webm')) return 'video/webm';
+  if (path.endsWith('.mov')) return 'video/quicktime';
+  return upstreamType;
+}
+
+// Batasi Range mode media ke MAX_MEDIA_CHUNK byte per respons.
+// Range terbuka (bytes=N-, kebiasaan elemen video) dan range raksasa
+// dipotong; range kecil (bantuan audio, diagnosis) diteruskan utuh.
+// Tanpa Range sama sekali, sajikan potongan pertama sebagai 206
+// supaya file utuh tidak mengalir lewat satu invokasi fungsi.
+function capMediaRange(rangeHeader) {
+  const parsed = parseSingleRange(rangeHeader, null);
+  if (!parsed) {
+    if (rangeHeader && /^bytes=-\d+$/.test(rangeHeader.trim())) {
+      return rangeHeader; // suffix: total tidak diketahui, teruskan
+    }
+    return 'bytes=0-' + (MAX_MEDIA_CHUNK - 1);
+  }
+  const end = parsed.end == null
+    ? parsed.start + MAX_MEDIA_CHUNK - 1
+    : Math.min(parsed.end, parsed.start + MAX_MEDIA_CHUNK - 1);
+  return 'bytes=' + parsed.start + '-' + end;
 }
 
 async function handleProxy(req, res) {
@@ -217,14 +271,30 @@ async function handleProxy(req, res) {
     return;
   }
 
-  const rangeHeader = req.headers && (req.headers.range || req.headers.Range);
+  const mediaMode = !!(req.query && String(req.query.media) === '1');
+  let rangeHeader = req.headers && (req.headers.range || req.headers.Range);
+  if (mediaMode && req.method === 'GET') {
+    rangeHeader = capMediaRange(rangeHeader);
+  }
   const ifRange = req.headers && (req.headers['if-range'] || req.headers['If-Range']);
   const controller = new AbortController();
   let timedOut = false;
-  const timer = setTimeout(() => {
-    timedOut = true;
-    controller.abort();
-  }, 30000);
+  // Timer idle, bukan batas total: streaming video yang sehat boleh
+  // berjalan lebih dari 30 detik, yang dibatalkan hanya upstream
+  // yang diam 30 detik tanpa mengirim byte.
+  let timer = null;
+  let lastArm = 0;
+  const armTimer = () => {
+    const now = Date.now();
+    if (timer && now - lastArm < 5000) return;
+    lastArm = now;
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 30000);
+  };
+  armTimer();
   const abortUpstream = () => controller.abort();
   if (typeof req.once === 'function') req.once('close', abortUpstream);
 
@@ -247,9 +317,10 @@ async function handleProxy(req, res) {
       headers
     });
 
-    // Timer 30 detik tetap hidup selama body dialirkan: upstream
-    // yang menggantung di tengah body harus dibatalkan oleh kita
-    // (berpenanda), bukan dibunuh platform jadi 500 polos.
+    // Timer idle tetap hidup selama body dialirkan dan di-arm ulang
+    // tiap potongan tiba: upstream yang menggantung di tengah body
+    // dibatalkan oleh kita (berpenanda), bukan dibunuh platform jadi
+    // 500 polos, tapi streaming sehat tidak dipotong timer.
 
     // Penanda sumber status: klien bisa membedakan "server file
     // membalas HTTP 500" (ada penanda ini) dari "proxy Joyplay
@@ -257,7 +328,8 @@ async function handleProxy(req, res) {
     // atau 5xx tanpa penanda apa pun dari platform).
     res.setHeader('X-Joyplay-Upstream-Status', String(upstream.status));
 
-    const contentType = safeContentType(upstream.headers.get('content-type'));
+    let contentType = safeContentType(upstream.headers.get('content-type'));
+    if (mediaMode) contentType = mediaContentType(url, contentType);
     if (contentType) res.setHeader('Content-Type', contentType);
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Accept-Ranges', 'bytes');
@@ -297,7 +369,7 @@ async function handleProxy(req, res) {
         );
         res.setHeader('Content-Length', upstreamLength);
         res.status(206);
-        await streamBody(upstream, res, null);
+        await streamBody(upstream, res, null, armTimer);
         return;
       }
     }
@@ -311,7 +383,7 @@ async function handleProxy(req, res) {
         res.end();
         return;
       }
-      await streamBody(upstream, res, null);
+      await streamBody(upstream, res, null, armTimer);
       return;
     }
 
@@ -352,7 +424,7 @@ async function handleProxy(req, res) {
           res.setHeader('Content-Length', slice.end - slice.start + 1);
         }
         res.status(206);
-        await streamBody(upstream, res, slice);
+        await streamBody(upstream, res, slice, armTimer);
         return;
       }
       try { await upstream.body?.cancel(); } catch (e) { /* abaikan */ }
@@ -371,7 +443,7 @@ async function handleProxy(req, res) {
       res.end();
       return;
     }
-    await streamBody(upstream, res, null);
+    await streamBody(upstream, res, null, armTimer);
   } catch (e) {
     clearTimeout(timer);
     if (!res.headersSent) {
@@ -421,5 +493,7 @@ module.exports = async (req, res) => {
 };
 
 module.exports.parseSingleRange = parseSingleRange;
+module.exports.capMediaRange = capMediaRange;
+module.exports.mediaContentType = mediaContentType;
 module.exports.sanitizeProxyHeaders = sanitizeProxyHeaders;
 module.exports.parseDeclaredProxyHeaders = parseDeclaredProxyHeaders;

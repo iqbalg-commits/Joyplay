@@ -510,6 +510,110 @@
       .filter(Boolean).join(' ');
   }
 
+  // Header khusus yang dinyatakan stream sendiri
+  // (behaviorHints.proxyHeaders). Elemen <video> tidak bisa membawa
+  // header ini, jadi stream yang menyatakannya harus dimuat lewat
+  // proxy kita; daftar putih sama seperti audio-assist.js dan
+  // api/proxy.js (Cookie/Authorization tidak pernah diteruskan).
+  function declaredProxyHeaders(stream) {
+    var hints = (stream && stream.behaviorHints) || {};
+    var declared = hints.proxyHeaders || hints.headers || null;
+    if (!declared || typeof declared !== 'object') return {};
+    var request = declared.request && typeof declared.request === 'object'
+      ? declared.request
+      : declared;
+    var allow = {
+      referer: 1, origin: 1, 'user-agent': 1, accept: 1,
+      'accept-language': 1, dnt: 1
+    };
+    var out = {};
+    var count = 0;
+    Object.keys(request).forEach(function (rawName) {
+      if (count >= 12) return;
+      var name = String(rawName || '').trim().toLowerCase();
+      var value = String(request[rawName] == null ? '' : request[rawName]).trim();
+      if (!name || !value || value.length > 1024 || /[\r\n]/.test(value)) return;
+      var custom = /^x-[a-z0-9][a-z0-9-]*$/.test(name) &&
+        name.indexOf('x-forwarded-') !== 0 && name !== 'x-real-ip' &&
+        name.indexOf('x-vercel-') !== 0 && name.indexOf('x-joyplay-') !== 0;
+      if (!allow[name] && !custom) return;
+      out[name] = value;
+      count++;
+    });
+    return out;
+  }
+
+  function encodeProxyHeadersForQuery(headers) {
+    var json = JSON.stringify(headers);
+    var bytes = new TextEncoder().encode(json);
+    var binary = '';
+    bytes.forEach(function (byte) { binary += String.fromCharCode(byte); });
+    return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_')
+      .replace(/=+$/, '');
+  }
+
+  /* Keputusan sumber video file langsung: langsung atau lewat proxy.
+     - Awal: stream berheader khusus wajib lewat proxy (elemen video
+       tidak bisa membawa Referer/User-Agent deklarasi); tanpa header
+       khusus coba langsung dulu supaya bandwidth fungsi serverless
+       tidak dipakai tanpa alasan.
+     - Error sebelum metadata/posisi maju: coba jalur satunya sekali
+       (langsung gagal -> proxy dengan header khusus; proxy gagal ->
+       langsung, siapa tahu host mengikat tautan ke IP pemilik).
+     - Error setelah video terbukti jalan: bukan soal jalur muat,
+       tampilkan error, jangan memutar ulang dari jalur lain. */
+  function decideVideoSource(input) {
+    input = input || {};
+    if (input.isHls) return input.phase === 'error' ? 'error' : 'direct';
+    if (input.phase !== 'error') {
+      return input.hasProxyHeaders ? 'proxy' : 'direct';
+    }
+    if (input.errorCode === 1) return 'error'; // dibatalkan pengguna
+    if (input.metadataLoaded && (input.position || 0) > 2.5) return 'error';
+    if (input.usingProxy) return input.directAttempted ? 'error' : 'direct';
+    return input.proxyAttempted ? 'error' : 'proxy';
+  }
+
+  /* Pesan kegagalan video yang membedakan sumbernya: host menolak,
+     proxy Joyplay error, jaringan putus, atau format tidak didukung.
+     upstreamStatus/proxyErrorCode berasal dari penanda api/proxy.js
+     yang dibaca lewat permintaan diagnosis kecil setelah gagal. */
+  function videoFailureMessage(input) {
+    input = input || {};
+    var suffix = ' Coba stream lain.';
+    if (input.proxyErrorCode === 'proxy-internal') {
+      return 'Proxy Joyplay error saat memuat video ini.' + suffix;
+    }
+    if (input.proxyErrorCode === 'upstream-timeout') {
+      return 'Server file tidak menjawab saat video dimuat lewat proxy (timeout).' + suffix;
+    }
+    if (input.proxyErrorCode === 'upstream-network') {
+      return 'Proxy Joyplay gagal menjangkau server file video ini.' + suffix;
+    }
+    if (input.proxyErrorCode === 'range-unsupported') {
+      return 'Server file tidak mendukung unduhan per potongan, jadi video tidak bisa dimuat lewat proxy.' + suffix;
+    }
+    if (input.upstreamStatus && input.upstreamStatus >= 400) {
+      return 'Server file menolak pemuatan video lewat proxy (HTTP ' +
+        input.upstreamStatus + ').' + suffix;
+    }
+    if (input.errorCode === 2) {
+      return 'Video tidak bisa dimuat: koneksi atau server file-nya bermasalah.' + suffix;
+    }
+    if (input.errorCode === 3) {
+      return 'Format video ini tidak bisa didekode oleh browser.' + suffix;
+    }
+    if (input.diagnosisOk) {
+      // Proxy berhasil mengambil byte file, tapi elemen video tetap
+      // menolak: isinya yang tidak didukung browser ini.
+      return 'Format stream ini tidak didukung browser (misalnya MKV/HEVC atau audio tertentu).' + suffix;
+    }
+    if (input.proxyAttempted) {
+      return 'Video tidak bisa dimuat langsung maupun lewat proxy; server file-nya kemungkinan menolak akses dari browser.' + suffix;
+    }
+    return 'Format stream ini tidak didukung browser (misalnya MKV/HEVC atau audio tertentu).' + suffix;
+  }
+
   function streamAudioScore(stream) {
     var text = streamText(stream);
     var lower = text.toLowerCase();
@@ -3213,7 +3317,7 @@
       '<span id="audio-assist-text">Menyiapkan audio dibantu…</span>' +
       '<button type="button" id="audio-assist-off">Matikan</button></div>' +
       '<div class="video-overlay" id="video-loading"><div><div class="spinner"></div>' +
-      '<p style="margin-top:16px">Memuat stream…</p></div></div>' +
+      '<p style="margin-top:16px" id="video-loading-text">Memuat stream…</p></div></div>' +
       '<div class="video-overlay" id="video-error" hidden><div>' +
       '<h2>Video tidak bisa diputar</h2><p id="video-error-text"></p>' +
       '<button type="button" class="btn btn-primary" id="video-error-back">Pilih stream lain</button>' +
@@ -3332,6 +3436,19 @@
     var hls = null;
     var subtitleBlobUrl = null;
     var failed = false;
+    // Jalur muat video file langsung: langsung vs lewat proxy kita.
+    // Host gaya HDHub (PixelDrain/FSL) sering mewajibkan header
+    // khusus deklarasi stream atau menolak permintaan langsung
+    // elemen video, jadi kegagalan muat awal dicoba ulang lewat
+    // jalur satunya sekali sebelum menyerah.
+    var declaredHeaders = declaredProxyHeaders(stream);
+    var hasProxyHeaders = Object.keys(declaredHeaders).length > 0;
+    var videoUsingProxy = false;
+    var videoDirectAttempted = false;
+    var videoProxyAttempted = false;
+    var videoMetadataLoaded = false;
+    var videoMaxPosition = 0;
+    var videoPendingSeek = null;
     var scrubbing = false;
     var hideTimer = null;
     var lastProgressSave = 0;
@@ -3365,6 +3482,83 @@
       errorText.textContent = message;
       errorEl.hidden = false;
       controlsEl.classList.add('visible');
+    }
+
+    function proxyVideoUrl() {
+      var proxyUrl = '/api/proxy?media=1&url=' +
+        encodeURIComponent(stream.url);
+      if (hasProxyHeaders) {
+        proxyUrl += '&h=' + encodeProxyHeadersForQuery(declaredHeaders);
+      }
+      return proxyUrl;
+    }
+
+    // Muat (ulang) video dari jalur langsung atau proxy. Posisi
+    // tonton dipertahankan lewat videoPendingSeek yang diterapkan
+    // saat metadata jalur baru tiba; subtitle dan bantuan audio
+    // tidak disentuh (bantuan membaca URL asli lewat jalurnya).
+    function loadVideoSource(useProxy, seekTo) {
+      videoUsingProxy = !!useProxy;
+      if (useProxy) videoProxyAttempted = true;
+      else videoDirectAttempted = true;
+      videoMetadataLoaded = false;
+      if (seekTo && seekTo > 0) videoPendingSeek = seekTo;
+      var loadingText = document.getElementById('video-loading-text');
+      if (loadingText) {
+        loadingText.textContent = useProxy
+          ? 'Memuat stream lewat proxy…'
+          : 'Memuat stream…';
+      }
+      loadingEl.hidden = false;
+      errorEl.hidden = true;
+      video.src = useProxy ? proxyVideoUrl() : stream.url;
+      try { video.load(); } catch (e) { /* abaikan */ }
+      var p = video.play();
+      if (p && p.catch) p.catch(function () { /* autoplay diblokir */ });
+    }
+
+    // Elemen video tidak bisa membaca header respons, jadi sumber
+    // kegagalan jalur proxy ditanyakan lewat permintaan kecil ke
+    // proxy yang sama: penanda X-Joyplay-Upstream-Status /
+    // X-Joyplay-Error-Code membedakan host menolak dari proxy error.
+    function diagnoseVideoFailure(errorCode) {
+      var base = {
+        errorCode: errorCode,
+        proxyAttempted: videoProxyAttempted,
+        upstreamStatus: null,
+        proxyErrorCode: null,
+        diagnosisOk: false
+      };
+      if (!videoProxyAttempted || typeof fetch !== 'function') {
+        showError(videoFailureMessage(base));
+        return;
+      }
+      var loadingText = document.getElementById('video-loading-text');
+      if (loadingText) loadingText.textContent = 'Memeriksa penyebab gagal…';
+      loadingEl.hidden = false;
+      var headers = { Range: 'bytes=0-1023' };
+      if (hasProxyHeaders) {
+        headers['X-Joyplay-Proxy-Headers'] =
+          encodeProxyHeadersForQuery(declaredHeaders);
+      }
+      fetch(proxyVideoUrl(), {
+        headers: headers,
+        credentials: 'same-origin'
+      }).then(function (response) {
+        if (seq !== renderSeq || failed) return;
+        base.upstreamStatus =
+          Number(response.headers.get('X-Joyplay-Upstream-Status')) || null;
+        base.proxyErrorCode =
+          response.headers.get('X-Joyplay-Error-Code') || null;
+        base.diagnosisOk = response.status === 200 || response.status === 206;
+        if (response.body && response.body.cancel) {
+          response.body.cancel().catch(function () { /* abaikan */ });
+        }
+        showError(videoFailureMessage(base));
+      }).catch(function () {
+        if (seq !== renderSeq || failed) return;
+        showError(videoFailureMessage(base));
+      });
     }
 
     function progressEntry() {
@@ -3491,7 +3685,7 @@
       var startOffBtn = document.getElementById('audio-assist-off');
       if (startOffBtn) startOffBtn.hidden = false;
       applyVolume();
-      import('./audio-assist.js?v=20261224-6').then(function (mod) {
+      import('./audio-assist.js?v=20261224-7').then(function (mod) {
         if (seq !== renderSeq || startSeq !== audioAssistStartSeq ||
             (audioAssistState !== 'loading' && audioAssistState !== 'probing')) return null;
         audioAssist = new mod.AudioAssist({
@@ -3783,8 +3977,15 @@
     }
 
     video.addEventListener('loadedmetadata', function () {
+      videoMetadataLoaded = true;
       updateSeekUI();
-      if (playerState.resumeAt && playerState.resumeAt > 0 &&
+      if (videoPendingSeek && videoPendingSeek > 0 &&
+          isFinite(video.duration) && videoPendingSeek < video.duration - 1) {
+        // Jalur muat diganti (langsung <-> proxy) di tengah jalan:
+        // kembali ke posisi sebelum gagal, tanpa toast lanjut.
+        video.currentTime = videoPendingSeek;
+        videoPendingSeek = null;
+      } else if (playerState.resumeAt && playerState.resumeAt > 0 &&
           isFinite(video.duration) && playerState.resumeAt < video.duration - 10) {
         video.currentTime = playerState.resumeAt;
         toast('Melanjutkan dari ' + formatClock(playerState.resumeAt) + '.');
@@ -3792,6 +3993,9 @@
       populateAudioTracks();
     });
     video.addEventListener('timeupdate', function () {
+      if ((video.currentTime || 0) > videoMaxPosition) {
+        videoMaxPosition = video.currentTime || 0;
+      }
       updateSeekUI();
       saveCurrentProgress(false);
       var currentCfg = settings();
@@ -3832,14 +4036,34 @@
     });
     video.addEventListener('canplay', function () { loadingEl.hidden = true; });
     video.addEventListener('error', function () {
+      if (seq !== renderSeq || failed || !video.src) return;
       var code = video.error && video.error.code;
-      if (code === 2) {
-        showError('Stream tidak bisa dimuat. Koneksi atau sumber stream-nya bermasalah. Coba stream lain.');
-      } else if (code === 3) {
-        showError('Format video ini tidak bisa didekode oleh browser. Coba stream lain dengan format berbeda.');
-      } else {
-        showError('Format stream ini tidak didukung browser (misalnya MKV/HEVC atau audio tertentu). Coba stream lain.');
+      var isHlsStream = /\.m3u8(\?|#|$)/i.test(stream.url);
+      var decision = decideVideoSource({
+        isHls: isHlsStream,
+        phase: 'error',
+        hasProxyHeaders: hasProxyHeaders,
+        usingProxy: videoUsingProxy,
+        directAttempted: videoDirectAttempted,
+        proxyAttempted: videoProxyAttempted,
+        errorCode: code,
+        metadataLoaded: videoMetadataLoaded,
+        position: videoMaxPosition
+      });
+      if (decision === 'proxy' || decision === 'direct') {
+        // Gagal sebelum video terbukti jalan: coba jalur satunya
+        // sekali. Host gaya HDHub menolak muatan langsung elemen
+        // video (header khusus tidak terbawa), proxy kita bisa.
+        var seekTo = videoMaxPosition > 0
+          ? videoMaxPosition
+          : (playerState.resumeAt || 0);
+        toast(decision === 'proxy'
+          ? 'Server file menolak muatan langsung; mencoba lewat proxy…'
+          : 'Jalur proxy gagal; mencoba memuat langsung…');
+        loadVideoSource(decision === 'proxy', seekTo);
+        return;
       }
+      diagnoseVideoFailure(code);
     });
 
     function audioTrackLabel(name, lang, index, isDefault) {
@@ -3912,12 +4136,22 @@
         }
       });
     } else {
-      video.src = url;
+      // Stream berheader khusus langsung lewat proxy; tanpa header
+      // khusus coba langsung dulu, fallback proxy hanya bila gagal
+      // muat (lihat handler error video).
+      var initialSource = decideVideoSource({
+        isHls: false,
+        phase: 'initial',
+        hasProxyHeaders: hasProxyHeaders
+      });
+      loadVideoSource(initialSource === 'proxy', 0);
       video.addEventListener('loadedmetadata', populateAudioTracks);
       video.addEventListener('canplay', populateAudioTracks);
     }
-    var playPromise = video.play();
-    if (playPromise && playPromise.catch) playPromise.catch(function () { /* autoplay diblokir, user tekan play */ });
+    if (isHls) {
+      var playPromise = video.play();
+      if (playPromise && playPromise.catch) playPromise.catch(function () { /* autoplay diblokir, user tekan play */ });
+    }
     syncPlayIcon();
     showControls();
 

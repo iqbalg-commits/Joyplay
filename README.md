@@ -170,6 +170,19 @@ otomatis jadi serverless function).
 - MKV/HEVC tertentu bisa gagal di browser walaupun jalan di
   aplikasi TV; bila videonya nyatanya jalan di perangkat itu tapi
   bisu, probe bantuan audio tetap dicoba.
+- Video file langsung yang host-nya mewajibkan header khusus
+  deklarasi stream, atau yang muatan langsungnya gagal sebelum
+  metadata tiba (mis. server HDHub PixelDrain/FSL), dimuat ulang
+  otomatis lewat `api/proxy.js` mode media: header khusus
+  diteruskan setelah disaring daftar putih, Range elemen video
+  diteruskan dengan batas 8 MiB per respons supaya satu invokasi
+  fungsi serverless tidak mengalirkan file utuh, dan timer proxy
+  bersifat idle (streaming sehat tidak dipotong). Tanpa header
+  khusus, video tetap dicoba langsung dulu; proxy hanya fallback,
+  karena video lewat proxy memakai bandwidth fungsi serverless
+  (seluruh byte film melewati Vercel). Bila kedua jalur gagal,
+  pesan error membedakan host menolak (HTTP upstream), proxy
+  error, jaringan, dan format tidak didukung.
 - Stream torrent tanpa debrid tidak bisa diputar; ditampilkan
   sebagai tidak tersedia beserta alasannya.
 - Subtitle SRT dikonversi ke WebVTT di browser sebelum dipasang.
