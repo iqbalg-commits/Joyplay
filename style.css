@@ -3140,3 +3140,12 @@ body.player-locked #btn-ratio { display: none !important; }
   background: rgba(0, 0, 0, 0.18) !important;
   border: 1px solid rgba(255,255,255,.22) !important;
 }
+
+/* Bubble benar-benar transparan, tanpa garis tepi dan tanpa blur */
+.center-play-btn, .tap-seek-btn {
+  background: transparent !important;
+  border: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+}
