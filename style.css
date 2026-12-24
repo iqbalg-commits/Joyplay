@@ -3173,3 +3173,37 @@ body.player-controls-on .player-top,
 body.player-locked .player-top { opacity: 1; }
 body.player-controls-on .player-top .player-icon-btn { pointer-events: auto; }
 body.player-locked #btn-lock { pointer-events: auto; }
+
+/* Perbaikan menu profil tidak bisa dibuka: clip-path pill dulu
+   dipasang di .topbar sendiri, sehingga dropdown profil yang
+   menjulur ke bawah bar ikut terpotong dan tidak terlihat.
+   Sekarang clip + latar pill pindah ke lapisan ::before di
+   belakang isi bar; .topbar sendiri tanpa clip, jadi dropdown
+   Add-on/Pengaturan/Keluar tampil penuh di bawah bar. */
+.topbar,
+body.topbar-solid .topbar {
+  clip-path: none;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+  border-bottom: none;
+}
+.topbar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: transparent;
+  clip-path: inset(0 0 0 0 round 0);
+  transition: background 0.5s ease, clip-path 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+body.topbar-solid .topbar::before {
+  background: rgba(0, 0, 0, 0.78);
+  backdrop-filter: blur(16px) saturate(1.2);
+  -webkit-backdrop-filter: blur(16px) saturate(1.2);
+  clip-path: inset(10px 12px 0 12px round 999px);
+}
+.topbar > * { position: relative; z-index: 1; }
+.top-profile-menu { z-index: 80; }
