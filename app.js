@@ -497,9 +497,21 @@
     return '';
   }
 
+  // Seluruh teks stream yang boleh dibaca klasifikator/ranking.
+  // Add-on gaya HDHub: name pendek ("HDHub 1080p"), nama file lengkap
+  // berisi DDP5.1/H.264 ada di description atau behaviorHints.filename,
+  // dan kadang hanya di URL. Membaca satu field saja membuat server
+  // yang bisa dibantu terlihat tidak bisa diputar.
+  function streamText(stream) {
+    stream = stream || {};
+    var hints = stream.behaviorHints || {};
+    return [stream.name, stream.description, stream.title,
+      hints.filename, stream.url]
+      .filter(Boolean).join(' ');
+  }
+
   function streamAudioScore(stream) {
-    var text = ((stream && stream.name) || '') + ' ' +
-      ((stream && stream.description) || '') + ' ' + ((stream && stream.title) || '');
+    var text = streamText(stream);
     var lower = text.toLowerCase();
     var score = 0;
     // Urutan codec: AAC hampir selalu bunyi di browser. AC3/EAC3/DTS
@@ -648,7 +660,9 @@
 
     var urlPath = url.split(/[?#]/)[0];
     try { urlPath = decodeURIComponent(urlPath); } catch (e) { /* biarkan apa adanya */ }
-    var scan = text + ' ' + urlPath.toLowerCase();
+    var urlScan = url;
+    try { urlScan = decodeURIComponent(url); } catch (e) { /* biarkan apa adanya */ }
+    var scan = text + ' ' + urlScan.toLowerCase();
 
     var extMatch = urlPath.toLowerCase().match(/\.([a-z0-9]{2,4})$/);
     var container = extMatch ? extMatch[1] : '';
@@ -666,9 +680,13 @@
     var directProbe = !isHls && !isYouTube;
 
     if (isYouTube) return unplayable('YouTube');
-    if (hints.notWebReady) {
-      return unplayable('add-on menandai tidak siap web', directProbe);
-    }
+    // behaviorHints.notWebReady TIDAK menimpa klasifikasi di bawah:
+    // tanda itu untuk pemutar web Stremio (audio AC3/EAC3/DTS bisu di
+    // sana), sedangkan bantuan audio kita memang jalan keluarnya.
+    // Server HDHub menandai hampir semua stream-nya notWebReady,
+    // termasuk H.264 + DDP yang bisa dibantu; menjadikannya chip
+    // merah membuat semuanya terlihat tidak bisa diputar. Chip merah
+    // hanya dari bukti video/kontainer memang tidak jalan di bawah.
     if (container === 'avi' || container === 'wmv' || container === 'mpd') {
       return unplayable('kontainer ' + container.toUpperCase(), directProbe);
     }
@@ -2958,13 +2976,14 @@
         addonUrl: addonUrl || '',
         backHash: location.hash
       };
-      var riskyCodec = streamAudioCodec(name + ' ' + title);
+      var fullText = streamText(stream);
+      var riskyCodec = streamAudioCodec(fullText);
       var isAssisted = cls.category === 'assisted';
       var isProbe = !isAssisted && !!cls.probeCandidate;
       var codecWarn = !isAssisted && !isProbe && riskyCodec &&
         riskyCodec !== 'aac' && !browserCanDecodeAudio(riskyCodec);
-      var multiAudio = /dual[ -]?audio|multi[ -]?audio|multi[ -]?language/i.test(name + ' ' + title);
-      var hindiMention = /hindi/i.test(name + ' ' + title);
+      var multiAudio = /dual[ -]?audio|multi[ -]?audio|multi[ -]?language/i.test(fullText);
+      var hindiMention = /hindi/i.test(fullText);
       var isLast = !!(serverPickerState && serverPickerState.lastStream &&
         serverPickerState.lastStream.addonUrl === (addonUrl || '') &&
         serverPickerState.lastStream.url === stream.url);
@@ -3472,7 +3491,7 @@
       var startOffBtn = document.getElementById('audio-assist-off');
       if (startOffBtn) startOffBtn.hidden = false;
       applyVolume();
-      import('./audio-assist.js?v=20261224-5').then(function (mod) {
+      import('./audio-assist.js?v=20261224-6').then(function (mod) {
         if (seq !== renderSeq || startSeq !== audioAssistStartSeq ||
             (audioAssistState !== 'loading' && audioAssistState !== 'probing')) return null;
         audioAssist = new mod.AudioAssist({
