@@ -3812,7 +3812,7 @@
         : 'Menyiapkan audio dibantu…';
       renderAssistUI();
       applyVolume();
-      import('./audio-assist.js?v=20261224-28').then(function (mod) {
+      import('./audio-assist.js?v=20261224-29').then(function (mod) {
         if (seq !== renderSeq || startSeq !== audioAssistStartSeq ||
             (audioAssistState !== 'loading' && audioAssistState !== 'probing')) return null;
         audioAssist = new mod.AudioAssist({
@@ -4039,8 +4039,10 @@
       if (document.fullscreenElement) {
         unlockOrientation();
         document.exitFullscreen().catch(function () { /* abaikan */ });
-      } else if (wrap.requestFullscreen) {
-        var request = wrap.requestFullscreen();
+      } else if (wrap.parentElement && wrap.parentElement.requestFullscreen) {
+        // Layar penuh pada shell player supaya bar atas (rasio,
+        // gembok, kembali) ikut tampil, bukan hanya videonya.
+        var request = wrap.parentElement.requestFullscreen();
         if (request && request.then) {
           request.then(lockLandscape).catch(function () { /* abaikan */ });
         } else {
