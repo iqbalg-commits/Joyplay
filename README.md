@@ -82,8 +82,8 @@ password add-on tersebut.
 Layout katalog media dengan kode dan aset sendiri, termasuk logo
 Joyplay (`logo.svg`/`favicon.svg`: segitiga play hijau di kotak hitam).
 Palet hitam dengan aksen hijau. Di HP, bilah bawah pill melayang berisi
-Beranda, Pencarian, Pustaka, dan Profil; Kalender, Add-on, dan
-Pengaturan ada di dalam Profil. Halaman Pencarian punya kolom pencarian
+Beranda, Pencarian, Pustaka, dan Profil; Add-on dan Pengaturan
+ada di dalam Profil. Halaman Pencarian punya kolom pencarian
 besar di atas dan fungsi Jelajah di bawahnya. Detail memakai tombol
 Putar besar lalu layar Pilih Server, dan player tampil full-screen.
 Ukuran subtitle bisa diatur langsung dari panel subtitle di player (slider
@@ -91,7 +91,7 @@ Kecil–Besar, tombol −/+, pratinjau) dan tersimpan ke pengaturan yang
 sama dengan halaman Pengaturan.
 
 Pustaka (Lanjut Menonton + Daftar Saya), progres putar, tanda sudah
-ditonton, kalender episode series di pustaka, dan pengaturan
+ditonton, dan pengaturan
 (spotlight, subtitle, autoplay episode berikut, seek keyboard)
 tersimpan per akun dan disinkronkan lewat KV yang sama
 (`api/userdata.js`, key `joyplay:userdata:<username>`). Tanpa KV atau

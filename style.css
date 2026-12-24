@@ -1240,42 +1240,11 @@ body.player-mode .app { padding: 0; max-width: none; }
 .episode-watched:hover { color: var(--text); border-color: var(--muted); }
 .episode-watched.active { color: var(--ok); border-color: var(--ok); background: rgba(74, 222, 128, 0.12); }
 
-/* ---------- Pustaka & kalender ---------- */
+/* ---------- Pustaka ---------- */
 
 .library-filter { margin-bottom: 28px; }
 .library-card { min-width: 0; }
 .library-actions { display: flex; gap: 7px; margin-top: 10px; flex-wrap: wrap; }
-.calendar-group { margin-bottom: 34px; }
-.calendar-list { display: grid; gap: 10px; }
-.calendar-item {
-  display: flex;
-  gap: 16px;
-  align-items: center;
-  background: var(--panel);
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius);
-  padding: 12px 16px;
-  transition: border-color 0.15s ease, background 0.15s ease;
-}
-.calendar-item:hover { border-color: var(--accent); background: var(--panel-2); }
-.calendar-poster {
-  flex: none;
-  width: 46px;
-  aspect-ratio: 2 / 3;
-  object-fit: cover;
-  border-radius: 7px;
-  background: var(--panel-3);
-}
-.calendar-poster-fallback {
-  display: grid;
-  place-items: center;
-  font-weight: 800;
-  color: var(--muted);
-}
-.calendar-body { min-width: 0; display: flex; flex-direction: column; }
-.calendar-series { font-weight: 700; }
-.calendar-episode { color: var(--muted); font-size: 13.5px; }
-
 /* ---------- Pengaturan ---------- */
 
 .settings-card {
@@ -1843,7 +1812,7 @@ body.player-mode .app { padding: 0; max-width: none; }
 }
 .poster-meta { color: var(--faint); }
 
-/* Hero spotlight: ukuran tetap, crossfade, gradasi ke hitam */
+/* Hero spotlight: ukuran tetap, geser menyamping, gradasi ke hitam */
 .spotlight {
   aspect-ratio: 16 / 7;
   min-height: 0;
@@ -1853,14 +1822,26 @@ body.player-mode .app { padding: 0; max-width: none; }
   border-radius: 0;
   background: #000;
   display: block;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
 }
-.spotlight-slides, .spotlight-slide { position: absolute; inset: 0; }
+.spotlight.dragging { cursor: grabbing; }
+.spotlight-viewport { position: absolute; inset: 0; overflow: hidden; }
+.spotlight-track {
+  display: flex;
+  height: 100%;
+  transition: transform 0.55s cubic-bezier(0.22, 0.61, 0.36, 1);
+  will-change: transform;
+}
+.spotlight.dragging .spotlight-track { transition: none; }
 .spotlight-slide {
-  opacity: 0;
-  transition: opacity 0.7s ease;
-  pointer-events: none;
+  position: relative;
+  flex: 0 0 100%;
+  height: 100%;
+  overflow: hidden;
 }
-.spotlight-slide.active { opacity: 1; }
 .spotlight-bg { opacity: 1; }
 .spotlight-shade {
   background: linear-gradient(
@@ -1884,11 +1865,6 @@ body.player-mode .app { padding: 0; max-width: none; }
   align-items: center;
   justify-content: flex-end;
   text-align: center;
-}
-.spotlight-content-in { animation: spotlightFade 0.45s ease both; }
-@keyframes spotlightFade {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
 }
 .spotlight-brand {
   min-height: clamp(64px, 10vw, 118px);
