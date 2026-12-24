@@ -2918,3 +2918,43 @@ body.topbar-solid .topbar {
 @media (max-width: 860px) {
   body.topbar-solid .topbar { padding-top: 18px; }
 }
+
+/* Tombol mundur/maju 10 detik di layar, muncul bersama kontrol
+   saat layar di-tap sekali; tap lagi untuk pause/play. */
+.tap-seek {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12%;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+.video-wrap.controls-visible .tap-seek { opacity: 1; }
+.tap-seek-btn {
+  width: 78px;
+  height: 78px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  color: #fff;
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+}
+.video-wrap.controls-visible .tap-seek-btn { pointer-events: auto; }
+.tap-seek-btn:active { background: rgba(34, 197, 94, 0.55); }
+@media (max-width: 860px) {
+  .tap-seek { padding: 0 9%; }
+  .tap-seek-btn { width: 66px; height: 66px; font-size: 15px; }
+}
+/* Ikon suara bisu: slash merah. */
+#btn-mute.is-muted { color: #ef4444; }

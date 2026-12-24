@@ -3361,6 +3361,10 @@
       '<button type="button" class="btn" id="next-cancel">Batal</button>' +
       '<button type="button" class="btn btn-primary" id="next-play-now">Putar Sekarang</button>' +
       '</div></div>' +
+      '<div class="tap-seek" id="tap-seek">' +
+      '<button type="button" class="tap-seek-btn" id="btn-back10" aria-label="Mundur 10 detik"><span>&lt;&lt; 10s</span></button>' +
+      '<button type="button" class="tap-seek-btn" id="btn-fwd10" aria-label="Maju 10 detik"><span>10s &gt;&gt;</span></button>' +
+      '</div>' +
       '<div class="player-controls" id="player-controls">' +
       '<div class="seek-row">' +
       '<span class="time-label" id="time-current">0:00</span>' +
@@ -3373,7 +3377,8 @@
       '<svg id="icon-pause" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" hidden><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>' +
       '</button>' +
       '<button type="button" class="control-btn" id="btn-mute" aria-label="Suara">' +
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.4 5.6a9 9 0 0 1 0 12.8"/></svg>' +
+      '<svg id="icon-sound" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.4 5.6a9 9 0 0 1 0 12.8"/></svg>' +
+      '<svg id="icon-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="M4 4l16 16" stroke-width="2.4"/></svg>' +
       '</button>' +
       '<input type="range" id="volume-bar" class="volume-bar" min="0" max="1" step="0.05" value="1" aria-label="Volume">' +
       '<span class="controls-spacer"></span>' +
@@ -3383,8 +3388,6 @@
         return '<option value="' + rate + '"' + (rate === 1 ? ' selected' : '') + '>' + rate + 'x</option>';
       }).join('') +
       '</select>' +
-      '<button type="button" class="control-btn ff-btn" id="btn-ff" aria-label="Percepat maju 30 detik" title="Maju 30 detik">' +
-      '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 5v14l8-7zM12 5v14l8-7z"/></svg><span>+30</span></button>' +
       '<button type="button" class="control-btn audio-assist-btn" id="btn-audio-assist" aria-label="Bantuan audio" aria-expanded="false" hidden>' +
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15v-2a8 8 0 0 1 16 0v2"/><path d="M4 15a2 2 0 0 1 2 2h1a1 1 0 0 0 1-1v-4a1 1 0 0 0-1-1H6a2 2 0 0 0-2 2zM20 15a2 2 0 0 1-2 2h-1a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h1a2 2 0 0 1 2 2z"/></svg>' +
       '<span class="audio-assist-spinner" id="audio-assist-spinner" hidden aria-hidden="true"></span>' +
@@ -3597,6 +3600,7 @@
       errorText.textContent = message;
       errorEl.hidden = false;
       controlsEl.classList.add('visible');
+      wrap.classList.add('controls-visible');
     }
 
     function proxyVideoUrl() {
@@ -3711,6 +3715,7 @@
 
     function showControls() {
       controlsEl.classList.add('visible');
+      wrap.classList.add('controls-visible');
       clearTimeout(hideTimer);
       if (!video.paused && !video.ended) {
         hideTimer = setTimeout(function () {
@@ -3719,6 +3724,7 @@
             (assistPanel && !assistPanel.hidden);
           if (!video.paused && !video.ended && !panelOpen) {
             controlsEl.classList.remove('visible');
+            wrap.classList.remove('controls-visible');
           }
         }, 3000);
       }
@@ -3733,11 +3739,17 @@
       }
     }
 
-    playBtn.addEventListener('click', togglePlay);
-    video.addEventListener('click', togglePlay);
+    playBtn.addEventListener('click', function () { togglePlay(); showControls(); });
+    video.addEventListener('click', function () {
+      if (!controlsEl.classList.contains('visible')) {
+        showControls();
+      } else {
+        togglePlay();
+        showControls();
+      }
+    });
     video.addEventListener('dblclick', toggleFullscreen);
     wrap.addEventListener('mousemove', showControls);
-    wrap.addEventListener('touchstart', showControls, { passive: true });
 
     function applyVolume() {
       video.volume = desiredVolume;
@@ -3747,6 +3759,13 @@
         ? true
         : desiredMuted;
       volumeBar.value = desiredMuted ? 0 : desiredVolume;
+      var isMuted = desiredMuted || desiredVolume === 0;
+      var iconSound = document.getElementById('icon-sound');
+      var iconMuted = document.getElementById('icon-muted');
+      if (iconSound) iconSound.hidden = isMuted;
+      if (iconMuted) iconMuted.hidden = !isMuted;
+      muteBtn.classList.toggle('is-muted', isMuted);
+      muteBtn.setAttribute('aria-label', isMuted ? 'Suara bisu, nyalakan' : 'Suara');
       if (audioAssist) audioAssist.setVolume(desiredVolume, desiredMuted);
     }
 
@@ -3795,7 +3814,7 @@
         : 'Menyiapkan audio dibantu…';
       renderAssistUI();
       applyVolume();
-      import('./audio-assist.js?v=20261224-21').then(function (mod) {
+      import('./audio-assist.js?v=20261224-22').then(function (mod) {
         if (seq !== renderSeq || startSeq !== audioAssistStartSeq ||
             (audioAssistState !== 'loading' && audioAssistState !== 'probing')) return null;
         audioAssist = new mod.AudioAssist({
@@ -3976,7 +3995,8 @@
       if (!desiredMuted) scheduleSilenceCheck();
     });
 
-    document.getElementById('btn-ff').addEventListener('click', function () { seekBy(30); showControls(); });
+    document.getElementById('btn-back10').addEventListener('click', function () { seekBy(-10); showControls(); });
+    document.getElementById('btn-fwd10').addEventListener('click', function () { seekBy(10); showControls(); });
     document.getElementById('speed-select').addEventListener('change', function (event) {
       video.playbackRate = Number(event.target.value) || 1;
     });
