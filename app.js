@@ -348,11 +348,16 @@
   }
 
   function updateSidebarCount() {
+    var active = addons.filter(function (a) { return !a.disabled; }).length;
     var el = document.getElementById('addon-count');
     if (el) {
-      var active = addons.filter(function (a) { return !a.disabled; }).length;
       el.textContent = active + ' add-on aktif' +
         (active !== addons.length ? ' dari ' + addons.length : '');
+    }
+    var profileCount = document.getElementById('profile-addon-count');
+    if (profileCount) {
+      profileCount.textContent = addons.length + ' terpasang' +
+        (active !== addons.length ? ' · ' + active + ' aktif' : '');
     }
   }
 
@@ -996,9 +1001,13 @@
 
   function formatRemaining(progress) {
     var left = Math.max(0, (progress.duration || 0) - (progress.position || 0));
-    if (left >= 3600) return 'Sisa ' + Math.round(left / 360) / 10 + ' jam';
-    if (left >= 60) return 'Sisa ' + Math.ceil(left / 60) + ' menit';
-    return 'Sisa ' + Math.ceil(left) + ' detik';
+    if (left < 60) return 'kurang dari 1m tersisa';
+    var totalMinutes = Math.ceil(left / 60);
+    var hours = Math.floor(totalMinutes / 60);
+    var minutes = totalMinutes % 60;
+    if (hours && minutes) return hours + 'j ' + minutes + 'm tersisa';
+    if (hours) return hours + 'j tersisa';
+    return minutes + 'm tersisa';
   }
 
   // Pilih indeks subtitle terbaik menurut pengaturan bahasa utama/kedua.
@@ -1109,8 +1118,6 @@
   function posterCard(meta, fallbackType) {
     var type = meta.type || fallbackType || 'movie';
     var year = meta.releaseInfo || meta.year || '';
-    var rating = meta.imdbRating
-      ? '<span class="poster-rating">★ ' + esc(meta.imdbRating) + '</span>' : '';
     var poster = meta.poster
       ? '<img src="' + esc(meta.poster) + '" alt="Poster ' + esc(meta.name || '') +
         '" loading="lazy" onerror="this.remove()">'
@@ -1118,7 +1125,7 @@
     return '<a class="poster-card" href="#/detail/' + encodeURIComponent(type) + '/' +
       encodeURIComponent(meta.id) + '">' +
       '<div class="poster-frame"><div class="poster-fallback">' + esc(meta.name || '?') + '</div>' +
-      poster + rating + '</div>' +
+      poster + '</div>' +
       '<p class="poster-name">' + esc(meta.name || 'Tanpa judul') + '</p>' +
       (year ? '<p class="poster-meta">' + esc(String(year)) + '</p>' : '') +
       '</a>';
@@ -1135,19 +1142,18 @@
 
   function catalogSectionHTML(entry, index) {
     var cat = entry.catalog;
-    var title = (cat.name || cat.id) + ' · ' + typeLabel(cat.type);
+    var title = (cat.name || cat.id) + ' - ' +
+      (cat.type === 'series' ? 'Serial' : typeLabel(cat.type));
     return '<section class="catalog-section" data-catalog-index="' + index + '">' +
       '<div class="catalog-head">' +
       '<h2 class="catalog-title">' + esc(title) + '</h2>' +
-      '<span class="catalog-source">' + esc(entry.addon.manifest.name) + '</span>' +
       '<a class="see-all" href="#/discover" data-see-all="' + esc(catalogKeyOf(entry)) +
-      '" data-see-all-type="' + esc(cat.type) + '">Lihat Semua &gt;</a>' +
-      '<div class="catalog-nav">' +
-      '<button type="button" data-scroll="-1" aria-label="Geser katalog ke kiri">' +
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m14 6-6 6 6 6"/></svg></button>' +
-      '<button type="button" data-scroll="1" aria-label="Geser katalog ke kanan">' +
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m10 6 6 6-6 6"/></svg></button>' +
-      '</div></div>' +
+      '" data-see-all-type="' + esc(cat.type) + '" aria-label="Lihat semua ' + esc(title) +
+      '" title="Lihat semua">' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" ' +
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<path d="m9 5 7 7-7 7"/></svg></a>' +
+      '</div>' +
       '<div class="catalog-body">' + skeletonRow() + '</div>' +
       '</section>';
   }
@@ -1161,12 +1167,6 @@
     body.innerHTML = '<div class="poster-row">' +
       metas.map(function (m) { return posterCard(m, entry.catalog.type); }).join('') +
       '</div>';
-    var row = body.querySelector('.poster-row');
-    sectionEl.querySelectorAll('[data-scroll]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        row.scrollBy({ left: Number(btn.getAttribute('data-scroll')) * row.clientWidth * 0.8, behavior: 'smooth' });
-      });
-    });
     return true;
   }
 
@@ -1262,26 +1262,30 @@
 
   function continueCardHTML(progress) {
     var pct = Math.min(100, Math.max(0, Math.round(progress.position / progress.duration * 100)));
-    var sub = progress.type === 'series'
+    var image = progress.background || progress.poster || '';
+    var episode = progress.type === 'series'
       ? episodeLabel(progress.season, progress.episode) +
         (progress.episodeTitle ? ' · ' + progress.episodeTitle : '')
-      : formatRemaining(progress);
+      : '';
     return '<div class="continue-card" data-continue="' + esc(progress.videoId) + '">' +
       '<button type="button" class="continue-main" data-resume="' + esc(progress.videoId) +
       '" aria-label="Lanjutkan ' + esc(progress.name) + '">' +
       '<span class="continue-frame">' +
       '<span class="poster-fallback">' + esc(progress.name || '?') + '</span>' +
-      (progress.poster
-        ? '<img src="' + esc(progress.poster) + '" alt="" loading="lazy" onerror="this.remove()">'
+      (image
+        ? '<img src="' + esc(image) + '" alt="" loading="lazy" onerror="this.remove()">'
         : '') +
-      '<span class="continue-play"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></span>' +
+      '<span class="continue-shade"></span>' +
+      '<span class="continue-remaining">' + esc(formatRemaining(progress)) + '</span>' +
+      '<span class="continue-copy">' +
+      '<span class="continue-title">' + esc(progress.name || 'Tanpa judul') + '</span>' +
+      (episode ? '<span class="continue-episode">' + esc(episode) + '</span>' : '') +
+      '</span>' +
       '<span class="progress-track"><span class="progress-fill" style="width:' + pct + '%"></span></span>' +
       '</span>' +
-      '<span class="poster-name">' + esc(progress.name || 'Tanpa judul') + '</span>' +
-      '<span class="poster-meta">' + esc(sub) + ' · ' + esc(formatRemaining(progress)) + '</span>' +
       '</button>' +
       '<button type="button" class="continue-remove" data-remove-progress="' + esc(progress.videoId) +
-      '" aria-label="Hapus dari Lanjut Menonton" title="Hapus dari Lanjut Menonton">×</button>' +
+      '" aria-label="Hapus dari Lanjutkan Menonton" title="Hapus dari Lanjutkan Menonton">×</button>' +
       '</div>';
   }
 
@@ -1295,7 +1299,7 @@
     scopeEl.querySelectorAll('[data-remove-progress]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         clearProgress(btn.getAttribute('data-remove-progress'));
-        toast('Dihapus dari Lanjut Menonton.');
+        toast('Dihapus dari Lanjutkan Menonton.');
         if (onChange) onChange();
       });
     });
@@ -1305,7 +1309,7 @@
     var list = continueWatchingList();
     if (!list.length) return '';
     return '<section class="catalog-section" id="continue-section">' +
-      '<div class="catalog-head"><h2 class="catalog-title">Lanjut Menonton</h2></div>' +
+      '<div class="catalog-head"><h2 class="catalog-title">Lanjutkan Menonton</h2></div>' +
       '<div class="poster-row continue-row">' +
       list.map(continueCardHTML).join('') +
       '</div></section>';
@@ -1338,41 +1342,56 @@
       var items = (metas || []).filter(function (m) { return m && m.background && m.id; }).slice(0, 5);
       if (!items.length) return;
       var index = 0;
+      el.hidden = false;
+      el.innerHTML =
+        '<div class="spotlight-slides" aria-hidden="true">' +
+        items.map(function (meta, i) {
+          return '<div class="spotlight-slide' + (i === 0 ? ' active' : '') + '">' +
+            '<img class="spotlight-bg" src="' + esc(meta.background) + '" alt="" ' +
+            'onerror="this.remove()">' +
+            '<div class="spotlight-shade"></div></div>';
+        }).join('') +
+        '</div><div class="spotlight-inner" id="spotlight-inner"></div>';
+
       function renderSpot() {
         var meta = items[index];
         var type = meta.type || 'movie';
-        var inLib = isInLibrary(type, meta.id);
-        el.hidden = false;
-        el.innerHTML =
-          '<img class="spotlight-bg" src="' + esc(meta.background) + '" alt="" onerror="this.remove()">' +
-          '<div class="spotlight-shade"></div>' +
-          '<div class="spotlight-inner">' +
-          '<p class="eyebrow">Spotlight</p>' +
-          '<h1 class="spotlight-title">' + esc(meta.name || 'Tanpa judul') + '</h1>' +
-          '<p class="spotlight-meta">' +
-          esc([meta.releaseInfo || meta.year || '', meta.imdbRating ? '★ ' + meta.imdbRating : '',
-            (meta.genres || meta.genre || []).slice(0, 3).join(', ')].filter(Boolean).join(' · ')) +
-          '</p>' +
-          (meta.description ? '<p class="spotlight-desc">' + esc(meta.description) + '</p>' : '') +
-          '<div class="spotlight-actions">' +
-          '<a class="btn btn-primary" href="#/detail/' + encodeURIComponent(type) + '/' +
-          encodeURIComponent(meta.id) + '">Detail</a>' +
-          '<button type="button" class="btn" id="spotlight-library">' +
-          (inLib ? 'Di Pustaka ✓' : '+ Tambah ke Pustaka') + '</button>' +
+        var genres = meta.genres || meta.genre || [];
+        if (!Array.isArray(genres)) genres = [genres];
+        var metaParts = [
+          type === 'series' ? 'Serial' : typeLabel(type),
+          genres[0] || '',
+          meta.releaseInfo || meta.year || ''
+        ].filter(Boolean);
+        el.querySelectorAll('.spotlight-slide').forEach(function (slide, i) {
+          slide.classList.toggle('active', i === index);
+        });
+        var inner = document.getElementById('spotlight-inner');
+        if (!inner) return;
+        inner.classList.remove('spotlight-content-in');
+        void inner.offsetWidth;
+        inner.innerHTML =
+          '<div class="spotlight-brand">' +
+          (meta.logo
+            ? '<img class="spotlight-logo" src="' + esc(meta.logo) + '" alt="' +
+              esc(meta.name || 'Tanpa judul') + '" ' +
+              'onerror="this.hidden=true;this.nextElementSibling.hidden=false">' +
+              '<h1 class="spotlight-title" hidden>' + esc(meta.name || 'Tanpa judul') + '</h1>'
+            : '<h1 class="spotlight-title">' + esc(meta.name || 'Tanpa judul') + '</h1>') +
           '</div>' +
+          '<p class="spotlight-meta">' + esc(metaParts.join(' • ')) + '</p>' +
+          (meta.imdbRating
+            ? '<div class="spotlight-rating"><span class="imdb-badge">IMDb</span>' +
+              '<strong>' + esc(meta.imdbRating) + '</strong></div>'
+            : '') +
+          '<a class="spotlight-detail" href="#/detail/' + encodeURIComponent(type) + '/' +
+          encodeURIComponent(meta.id) + '">Lihat Detail</a>' +
           '<div class="spotlight-dots">' + items.map(function (_, i) {
             return '<button type="button" data-spot="' + i + '" class="' +
               (i === index ? 'active' : '') + '" aria-label="Spotlight ' + (i + 1) + '"></button>';
-          }).join('') + '</div></div>';
-        var libBtn = document.getElementById('spotlight-library');
-        if (libBtn) {
-          libBtn.addEventListener('click', function () {
-            var added = toggleLibrary(metaSnapshot(meta, type));
-            libBtn.textContent = added ? 'Di Pustaka ✓' : '+ Tambah ke Pustaka';
-            toast(added ? 'Ditambahkan ke Pustaka.' : 'Dihapus dari Pustaka.');
-          });
-        }
-        el.querySelectorAll('[data-spot]').forEach(function (dot) {
+          }).join('') + '</div>';
+        inner.classList.add('spotlight-content-in');
+        inner.querySelectorAll('[data-spot]').forEach(function (dot) {
           dot.addEventListener('click', function () {
             index = Number(dot.getAttribute('data-spot'));
             renderSpot();
@@ -1411,12 +1430,16 @@
 
     container.innerHTML = cats.map(catalogSectionHTML).join('');
     container.querySelectorAll('[data-see-all]').forEach(function (link) {
-      link.addEventListener('click', function () {
+      link.addEventListener('click', function (event) {
         discoverState.type = link.getAttribute('data-see-all-type') || 'movie';
         discoverState.catalogKey = link.getAttribute('data-see-all');
         discoverState.genre = '';
         discoverState.loaded = false;
         discoverState.metas = [];
+        if (window.matchMedia('(max-width: 860px)').matches) {
+          event.preventDefault();
+          location.hash = '#/search';
+        }
       });
     });
     var spotlightBuilt = false;
@@ -1458,20 +1481,46 @@
 
   async function viewSearch(query) {
     var seq = ++renderSeq;
-    setActiveNav('');
+    setActiveNav('search');
     var input = document.getElementById('search-input');
     if (input && input.value !== query) input.value = query;
 
     app.innerHTML =
+      '<section class="search-hero">' +
       '<p class="eyebrow">Pencarian</p>' +
-      '<h1 class="page-title">Hasil untuk “' + esc(query) + '”</h1>' +
-      '<div id="search-results">' + skeletonRow() + '</div>';
+      '<h1 class="page-title">Cari film atau series</h1>' +
+      '<form id="page-search-form" class="page-search-form" role="search">' +
+      '<svg class="page-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+      'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>' +
+      '<input id="page-search-input" type="search" value="' + esc(query) + '" ' +
+      'placeholder="Cari judul, atau tempel tautan…" autocomplete="off" enterkeyhint="search" ' +
+      'aria-label="Cari film atau series, atau tempel tautan manifest dan video">' +
+      '<button type="submit" class="page-search-submit">Cari</button>' +
+      '</form>' +
+      '<p class="search-hero-hint">Bisa juga tempel tautan manifest add-on atau tautan video langsung.</p>' +
+      '</section>' +
+      (query.trim()
+        ? '<h2 class="section-title search-results-title">Hasil untuk “' + esc(query) + '”</h2>' +
+          '<div id="search-results">' + skeletonRow() + '</div>'
+        : '<div id="search-results"></div>') +
+      discoverHTML('h2');
 
-    if (!query.trim()) {
-      document.getElementById('search-results').innerHTML =
-        '<p class="inline-note">Ketik judul film atau series di kotak pencarian di atas.</p>';
-      return;
-    }
+    var pageForm = document.getElementById('page-search-form');
+    var pageInput = document.getElementById('page-search-input');
+    pageForm.addEventListener('submit', function (event) {
+      event.preventDefault();
+      var q = pageInput.value.trim();
+      if (!q) { pageInput.focus(); return; }
+      var target = '#/search/' + encodeURIComponent(q);
+      if (location.hash === target) route();
+      else location.hash = target;
+    });
+
+    // Jelajah tetap tersedia di bawah pencarian, tanpa menunggu hasil cari.
+    mountDiscover(seq);
+
+    if (!query.trim()) return;
 
     var trimmedQuery = query.trim();
     var isHttpUrl = /^https?:\/\/\S+$/i.test(trimmedQuery);
@@ -1562,7 +1611,7 @@
       var cat = r.entry.catalog;
       return '<section class="catalog-section">' +
         '<div class="catalog-head"><h2 class="catalog-title">' +
-        esc((cat.name || cat.id) + ' · ' + typeLabel(cat.type)) + '</h2>' +
+        esc((cat.name || cat.id) + ' - ' + (cat.type === 'series' ? 'Serial' : typeLabel(cat.type))) + '</h2>' +
         '<span class="catalog-source">' + esc(r.entry.addon.manifest.name) + '</span></div>' +
         '<div class="poster-grid">' +
         r.metas.map(function (m) { return posterCard(m, cat.type); }).join('') +
@@ -1612,12 +1661,11 @@
     return Array.isArray(cat.extraSupported) && cat.extraSupported.indexOf('skip') !== -1;
   }
 
-  async function viewDiscover() {
-    var seq = ++renderSeq;
-    setActiveNav('discover');
-    app.innerHTML =
+  function discoverHTML(headingTag) {
+    var tag = headingTag === 'h2' ? 'h2' : 'h1';
+    return '<section class="discover-section" aria-label="Jelajah">' +
       '<div class="discover-head">' +
-      '<h1 class="page-title">Jelajah</h1>' +
+      '<' + tag + ' class="page-title">Jelajah</' + tag + '>' +
       '<div class="segmented" role="tablist" aria-label="Tipe konten">' +
       '<button type="button" data-discover-type="movie">Film</button>' +
       '<button type="button" data-discover-type="series">Series</button>' +
@@ -1628,7 +1676,18 @@
       '<label class="filter-field" id="discover-genre-field" hidden><span>Genre</span>' +
       '<select id="discover-genre" class="text-input"></select></label>' +
       '</div>' +
-      '<div id="discover-results"><p class="inline-note">Memuat katalog…</p></div>';
+      '<div id="discover-results"><p class="inline-note">Memuat katalog…</p></div>' +
+      '</section>';
+  }
+
+  async function viewDiscover() {
+    var seq = ++renderSeq;
+    setActiveNav('discover');
+    app.innerHTML = discoverHTML('h1');
+    await mountDiscover(seq);
+  }
+
+  async function mountDiscover(seq) {
 
     var typeBtns = app.querySelectorAll('[data-discover-type]');
     var catalogSelect = document.getElementById('discover-catalog');
@@ -2982,8 +3041,8 @@
       var played = video.currentTime / duration * 100;
       seekBar.style.background =
         'linear-gradient(to right, var(--accent) 0%, var(--accent) ' + played + '%, ' +
-        'rgba(240,238,233,0.55) ' + played + '%, rgba(240,238,233,0.55) ' + buffered + '%, ' +
-        'rgba(240,238,233,0.22) ' + buffered + '%, rgba(240,238,233,0.22) 100%)';
+        'rgba(245,245,245,0.55) ' + played + '%, rgba(245,245,245,0.55) ' + buffered + '%, ' +
+        'rgba(245,245,245,0.22) ' + buffered + '%, rgba(245,245,245,0.22) 100%)';
     }
 
     async function playNextEpisode() {
@@ -3654,7 +3713,7 @@
         '</div>' +
         (continueList.length
           ? '<section class="catalog-section"><div class="catalog-head">' +
-            '<h2 class="catalog-title">Lanjut Menonton</h2></div>' +
+            '<h2 class="catalog-title">Lanjutkan Menonton</h2></div>' +
             '<div class="poster-row continue-row">' +
             continueList.map(continueCardHTML).join('') + '</div></section>'
           : '') +
@@ -4005,11 +4064,83 @@
     refreshPreview();
   }
 
+  /* ---------------- View: Profil ---------------- */
+
+  function viewProfile() {
+    ++renderSeq;
+    setActiveNav('profile');
+    var displayName = currentUsername || 'Tamu';
+    var initial = displayName.charAt(0).toUpperCase() || '?';
+    var active = addons.filter(function (a) { return !a.disabled; }).length;
+    var chevron =
+      '<svg class="profile-menu-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+      'stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<path d="m9 5 7 7-7 7"/></svg>';
+    function menuLink(href, icon, label, detail, detailId) {
+      return '<a class="profile-menu-item" href="' + href + '">' +
+        '<span class="profile-menu-icon">' + icon + '</span>' +
+        '<span class="profile-menu-copy"><strong>' + label + '</strong>' +
+        (detail ? '<small' + (detailId ? ' id="' + detailId + '"' : '') + '>' + detail + '</small>' : '') +
+        '</span>' + chevron + '</a>';
+    }
+    var calendarIcon =
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>';
+    var addonIcon =
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/>' +
+      '<rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>';
+    var settingsIcon =
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<circle cx="12" cy="12" r="3.2"/>' +
+      '<path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.51 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.24.6.86 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/></svg>';
+    var logoutIcon =
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>';
+
+    app.innerHTML =
+      '<section class="profile-page">' +
+      '<div class="profile-hero">' +
+      '<span class="profile-page-avatar" aria-hidden="true">' + esc(initial) + '</span>' +
+      '<div class="profile-hero-copy">' +
+      '<p class="eyebrow">Profil</p>' +
+      '<h1 class="page-title">' + esc(displayName) + '</h1>' +
+      '<p>' + (profileOpen ? 'Mode tamu di perangkat ini' : 'Profil Joyplay kamu') + '</p>' +
+      '</div></div>' +
+      '<nav class="profile-menu" aria-label="Menu profil">' +
+      menuLink('#/calendar', calendarIcon, 'Kalender', 'Jadwal episode series di Pustaka') +
+      menuLink('#/addons', addonIcon, 'Add-on',
+        addons.length + ' terpasang' + (active !== addons.length ? ' · ' + active + ' aktif' : ''),
+        'profile-addon-count') +
+      menuLink('#/settings', settingsIcon, 'Pengaturan', 'Subtitle, player, dan tampilan') +
+      (profileOpen ? '' :
+        '<button type="button" class="profile-menu-item profile-menu-logout" data-logout>' +
+        '<span class="profile-menu-icon">' + logoutIcon + '</span>' +
+        '<span class="profile-menu-copy"><strong>Keluar</strong>' +
+        '<small>Keluar dari profil ini</small></span>' + chevron + '</button>') +
+      '</nav></section>';
+
+    var logoutBtn = app.querySelector('[data-logout]');
+    if (logoutBtn) logoutBtn.addEventListener('click', logout);
+  }
+
   /* ---------------- Router & init ---------------- */
 
   function setActiveNav(which) {
+    var aliases = {
+      search: ['search', 'discover'],
+      discover: ['discover', 'search'],
+      calendar: ['calendar', 'profile'],
+      addons: ['addons', 'profile'],
+      settings: ['settings', 'profile']
+    };
+    var active = aliases[which] || [which];
     document.querySelectorAll('[data-nav]').forEach(function (a) {
-      a.classList.toggle('active', a.getAttribute('data-nav') === which);
+      a.classList.toggle('active', active.indexOf(a.getAttribute('data-nav')) !== -1);
     });
   }
 
@@ -4032,6 +4163,8 @@
       viewCalendar();
     } else if (page === 'settings') {
       viewSettings();
+    } else if (page === 'profile') {
+      viewProfile();
     } else if (page === 'discover') {
       viewDiscover();
     } else if (page === 'search') {
@@ -4061,6 +4194,7 @@
     var mobileAvatar = document.getElementById('mobile-profile-avatar');
     var mobileName = document.getElementById('mobile-profile-name');
     var mobileLogoutButton = document.getElementById('mobile-logout-button');
+    var navAvatar = document.getElementById('nav-profile-avatar');
 
     if (avatar) avatar.textContent = initial;
     if (name) name.textContent = displayName;
@@ -4074,14 +4208,13 @@
     }
     if (mobileLogoutButton) mobileLogoutButton.hidden = profileOpen;
     if (mobile) mobile.hidden = false;
+    if (navAvatar) navAvatar.textContent = initial;
   }
 
   async function logout() {
-    var buttons = [
-      document.getElementById('logout-button'),
-      document.getElementById('mobile-logout-button')
-    ];
-    buttons.forEach(function (button) { if (button) button.disabled = true; });
+    document.querySelectorAll('[data-logout]').forEach(function (button) {
+      button.disabled = true;
+    });
 
     if (syncPending) {
       clearTimeout(syncTimer);
@@ -4147,10 +4280,9 @@
     else location.hash = target;
   });
 
-  var logoutButton = document.getElementById('logout-button');
-  var mobileLogoutButton = document.getElementById('mobile-logout-button');
-  if (logoutButton) logoutButton.addEventListener('click', logout);
-  if (mobileLogoutButton) mobileLogoutButton.addEventListener('click', logout);
+  document.querySelectorAll('[data-logout]').forEach(function (button) {
+    button.addEventListener('click', logout);
+  });
 
   window.addEventListener('hashchange', route);
   initializeApp();

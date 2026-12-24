@@ -79,12 +79,14 @@ password add-on tersebut.
 
 ## Tampilan
 
-Layout terinspirasi Stremio Web (sidebar, board katalog, jelajah,
-pustaka, kalender, pengaturan, detail dengan tombol Putar besar lalu
-layar Pilih Server, player full-screen) dengan kode dan aset sendiri,
-termasuk logo Joyplay (`logo.svg`/`favicon.svg`: segitiga play oranye
-di kotak hijau gelap). Palet hijau gelap dengan aksen oranye. Ukuran
-subtitle bisa diatur langsung dari panel subtitle di player (slider
+Layout katalog media dengan kode dan aset sendiri, termasuk logo
+Joyplay (`logo.svg`/`favicon.svg`: segitiga play hijau di kotak hitam).
+Palet hitam dengan aksen hijau. Di HP, bilah bawah pill melayang berisi
+Beranda, Pencarian, Pustaka, dan Profil; Kalender, Add-on, dan
+Pengaturan ada di dalam Profil. Halaman Pencarian punya kolom pencarian
+besar di atas dan fungsi Jelajah di bawahnya. Detail memakai tombol
+Putar besar lalu layar Pilih Server, dan player tampil full-screen.
+Ukuran subtitle bisa diatur langsung dari panel subtitle di player (slider
 Kecil–Besar, tombol −/+, pratinjau) dan tersimpan ke pengaturan yang
 sama dengan halaman Pengaturan.
 
@@ -100,7 +102,7 @@ ini.
 
 - `index.html` — kerangka SPA (hash routing): sidebar + top bar pencarian
 - `login.html` — halaman masuk profil
-- `style.css` — tema hijau gelap, aksen oranye
+- `style.css` — tema hitam, aksen hijau
 - `app.js` — router, profil, klien protokol add-on Stremio, sinkron add-on,
   player + subtitle
 - `middleware.js` — Vercel Edge Middleware, gerbang login
