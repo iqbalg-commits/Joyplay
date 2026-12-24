@@ -2884,3 +2884,27 @@ body.topbar-solid .topbar {
 @media (max-width: 860px) {
   body.topbar-solid .topbar { padding-left: 18px; padding-right: 18px; }
 }
+
+/* Transisi pill lebih mulus: bentuk pill dimorphing dengan
+   clip-path (GPU, tanpa layout ulang) dan latar memudar perlahan,
+   bukan lompatan posisi top/left/right. */
+.topbar {
+  clip-path: inset(0 0 0 0 round 0);
+  transition: background 0.5s ease, clip-path 0.55s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.5s ease;
+  will-change: clip-path;
+}
+body.topbar-solid .topbar {
+  top: 0;
+  left: 0;
+  right: 0;
+  border-radius: 0;
+  clip-path: inset(10px 12px 0 12px round 999px);
+}
+
+@media (min-width: 861px) {
+  body.topbar-solid .topbar { padding-left: 34px; padding-right: 34px; }
+}
+@media (max-width: 860px) {
+  body.topbar-solid .topbar { padding-left: 30px; padding-right: 30px; }
+}
