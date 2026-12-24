@@ -689,6 +689,25 @@
     return score;
   }
 
+  // Skor urutan Pilih Server: yang paling bisa diputar di browser
+  // ini paling atas. HLS paling andal, lalu file langsung ramah
+  // browser, lalu audio dibantu, lalu belum tentu, terakhir yang
+  // terbukti tidak bisa. Di dalam tingkat yang sama: audio sesuai
+  // pilihan, resolusi lebih tinggi, tanpa header proxy lebih dulu.
+  function streamRankScore(stream, cls) {
+    var tier = 0;
+    if (cls.category === 'playable') tier = cls.label === 'HLS' ? 100 : 90;
+    else if (cls.category === 'assisted') tier = 70;
+    else if (cls.category === 'unknown') tier = 50;
+    var text = streamText(stream).toLowerCase();
+    var quality = /\b(2160p|4k|uhd)\b/.test(text) ? 3
+      : /\b1080p\b/.test(text) ? 2
+      : /\b720p\b/.test(text) ? 1 : 0;
+    var headers = declaredProxyHeaders(stream);
+    var noProxy = headers && Object.keys(headers).length ? 0 : 2;
+    return tier + streamAudioScore(stream) + quality + noProxy;
+  }
+
   function sortStreamsByAudio(streams) {
     return (streams || []).map(function (stream, i) {
       return { stream: stream, i: i, score: streamAudioScore(stream) };
@@ -3002,10 +3021,29 @@
         total += 1;
         if (cls.category === 'unplayable') hidden += 1;
         else visible += 1;
-        return { stream: stream, cls: cls };
+        return { stream: stream, cls: cls, rank: streamRankScore(stream, cls) };
       });
+      items.sort(function (a, b) { return b.rank - a.rank; });
       return { group: group, items: items };
     });
+    // Grup add-on yang server terbaiknya paling bisa diputar tampil
+    // paling atas; grup yang masih memuat tetap di bawah yang sudah
+    // ada isinya supaya rekomendasi teratas tidak bergeser-geser.
+    classified.sort(function (a, b) {
+      if (!a || !b) return 0;
+      var bestA = a.items.length ? a.items[0].rank : -1;
+      var bestB = b.items.length ? b.items[0].rank : -1;
+      return bestB - bestA;
+    });
+    var topItem = null;
+    classified.forEach(function (entry) {
+      if (!entry) return;
+      entry.items.forEach(function (item) {
+        if (item.cls.category !== 'unplayable' &&
+            (!topItem || item.rank > topItem.rank)) topItem = item;
+      });
+    });
+    if (topItem) topItem.cls.recommended = true;
 
     var guard = filterOn && allLoaded && total > 0 && visible === 0;
     var effectiveFilter = filterOn && !guard;
@@ -3098,7 +3136,10 @@
       : cls.category === 'assisted'
         ? 'stream-chip chip-assisted'
         : 'stream-chip chip-warn';
-    var chip = '<span class="' + chipClass + '">' + esc(cls.label) + '</span>';
+    var chip = '<span class="' + chipClass + '">' + esc(cls.label) + '</span>' +
+      (cls.recommended
+        ? '<span class="stream-chip chip-recommended">Paling bisa diputar</span>'
+        : '');
     var playIcon = '<span class="stream-play"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></span>';
     var body = '<span class="stream-body"><span class="stream-name">' + esc(name) + '</span>' +
       chip +

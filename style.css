@@ -3162,3 +3162,5 @@ body.player-locked #btn-ratio { display: none !important; }
   box-shadow: none !important;
 }
 .video-wrap ::selection { background: transparent; }
+
+.chip-recommended { background: var(--accent); color: #04150a; font-weight: 800; }
