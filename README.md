@@ -113,16 +113,23 @@ ini.
 - `api/proxy.js` — Vercel serverless function, CORS proxy fallback
   untuk add-on yang tidak mengirim header CORS; meneruskan header
   `Range` dan mengalirkan body (streaming) untuk potongan file media
-- `audio-assist.js` — bantuan audio AC3/EAC3: parser EBML/Matroska
-  sendiri (unduhan per potongan/range), pilihan trek bahasa dari
-  metadata file, dan penjadwalan PCM lewat Web Audio mengikuti jam
-  `<video>`
+- `audio-assist.js` — bantuan audio AC3/EAC3/DTS: parser
+  EBML/Matroska sendiri (unduhan per potongan/range), pilihan trek
+  bahasa dari metadata file, dan penjadwalan PCM lewat Web Audio
+  mengikuti jam `<video>`
 - `vendor/decode-eac3/` — komponen dekoder pihak ketiga yang
   dimasukkan ke repo (vendor), tanpa CDN saat runtime:
   `@audio/decode-eac3` versi **1.0.0**, lisensi **LGPL-2.1-or-later**
   (berisi dekoder AC3/EAC3 FFmpeg; teks lisensi di
   `vendor/decode-eac3/LICENSE` dan `LICENSE.ffmpeg`), ukuran total
   **476.042 byte** (modul WASM-nya 442.415 byte)
+- `vendor/decode-dts/` — dekoder DTS inti yang di-vendor tanpa CDN
+  saat runtime: `@audio/decode-dts` versi **1.0.0**, lisensi
+  **GPL-2.0-or-later** (berisi libdca; teks lisensi di
+  `vendor/decode-dts/LICENSE` dan `LICENSE.libdca`, keterangan
+  sumber di `vendor/decode-dts/README.md` dan `package.json`),
+  ukuran total **231.564 byte** (modul WASM-nya 204.559 byte).
+  DTS-HD dibaca lewat inti DTS-nya; ekstensi lossless diabaikan
 
 Tanpa build step. Deploy sebagai situs statis di Vercel (folder `api/`
 otomatis jadi serverless function).
@@ -130,25 +137,32 @@ otomatis jadi serverless function).
 ## Catatan pemutaran di browser
 
 - MP4 dan HLS (via hls.js) aman diputar.
-- Server file langsung **MKV H.264 + AC3/EAC3/DDP** yang biasanya
-  bisu di Chrome diberi label **“Audio dibantu”** di Pilih Server.
-  Saat diputar, video native dibisukan dan trek audio AC3/EAC3
-  dipilih dari metadata file mengikuti pengaturan dubbing (metadata
-  kosong: trek AC3/EAC3 pertama), didemux per potongan, didekode di
+- Server file langsung **H.264/x264 + AC3/EAC3/DDP/DTS** yang
+  biasanya bisu di Chrome diberi label **“Audio dibantu”** di Pilih
+  Server, termasuk label gaya HDHub seperti `Multi.DDP5.1.H.264`
+  tanpa token MKV dan URL tokenized tanpa ekstensi. Saat diputar,
+  video native dibisukan dan trek audio AC3/EAC3/DTS dipilih dari
+  metadata file mengikuti pengaturan dubbing (metadata kosong:
+  trek yang bisa dibantu pertama), didemux per potongan, didekode di
   browser, lalu dimainkan lewat Web Audio mengikuti posisi video.
   Indikator “Audio dibantu” dan tombol **Matikan** tampil di player.
   Pause/seek/buffering/volume/mute mengikuti player. Bila gagal di
   titik mana pun, bantuan mati bersih, video kembali seperti semula,
-  dan muncul saran memilih server AAC/HLS.
-- Bantuan audio hanya untuk MKV H.264 + AC3/EAC3. HEVC, DTS, HLS,
-  dan server AAC tidak disentuh. Host file harus mendukung unduhan
-  per potongan (HTTP Range), langsung atau lewat `api/proxy.js`;
-  karena audio dan video berselang-seling di dalam MKV, unduhan bisa
-  bertambah dibanding putar biasa. Ini prototipe: sinkron di HP
-  pemilik dan dukungan Range server aslinya masih perlu dibuktikan
-  lewat uji putar nyata.
-- MKV/HEVC atau audio DTS tertentu bisa gagal di browser,
-  walaupun jalan di aplikasi TV.
+  dan muncul saran memilih server AAC/HLS atau berlabel Audio dibantu.
+- Label bukan penentu akhir. File langsung non-HLS yang videonya
+  terbukti jalan tapi audionya bisu di-probe header Matroska-nya,
+  termasuk label Atmos/DTS/HEVC dan label tanpa format. Atmos
+  berinti EAC3/DTS dibantu; Atmos/trek yang isinya hanya TrueHD
+  gagal dengan pesan spesifik karena TrueHD belum bisa dibantu.
+  Server AAC yang benar-benar bunyi tidak di-probe. Host file harus
+  mendukung unduhan per potongan (HTTP Range), langsung atau lewat
+  `api/proxy.js`; karena audio dan video berselang-seling di dalam
+  MKV, unduhan bisa bertambah dibanding putar biasa. Ini prototipe:
+  sinkron di HP pemilik dan dukungan Range server aslinya masih
+  perlu dibuktikan lewat uji putar nyata.
+- MKV/HEVC tertentu bisa gagal di browser walaupun jalan di
+  aplikasi TV; bila videonya nyatanya jalan di perangkat itu tapi
+  bisu, probe bantuan audio tetap dicoba.
 - Stream torrent tanpa debrid tidak bisa diputar; ditampilkan
   sebagai tidak tersedia beserta alasannya.
 - Subtitle SRT dikonversi ke WebVTT di browser sebelum dipasang.

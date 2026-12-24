@@ -465,6 +465,11 @@
       dts: 'audio/mp4; codecs="dtsc"',
       aac: 'audio/mp4; codecs="mp4a.40.2"'
     }[codec];
+    // Atmos bukan codec inti: isinya bisa EAC3, DTS, atau TrueHD.
+    // TrueHD juga tidak punya jalur dekode browser yang bisa diuji
+    // lewat MediaSource di sini, jadi keduanya dianggap tidak bisa
+    // didekode native dan ditentukan dari isi file saat probe.
+    if (!mime) { audioCodecSupport[codec] = false; return false; }
     var ok = false;
     try {
       ok = !!(window.MediaSource && MediaSource.isTypeSupported(mime));
@@ -477,8 +482,14 @@
     var lower = String(text || '').toLowerCase();
     // Label file sering menempelkan kanal ke codec (DDP5.1, AAC2.0),
     // jadi pola harus menerima akhiran 5.1/7.1/2.0 tanpa spasi.
-    if (/\b(dts(?:-hd)?(?:5\.1|7\.1)?|truehd|atmos)\b/.test(lower)) return 'dts';
+    // Atmos saja ambigu: DDP Atmos intinya EAC3, DTS:X intinya DTS,
+    // TrueHD Atmos intinya TrueHD. Token inti yang eksplisit menang;
+    // Atmos tanpa token inti dikembalikan sebagai 'atmos' supaya
+    // probe isi file yang menentukan, bukan label.
     if (/\b(e-?ac-?3|ddp(?:5\.1|7\.1|5|7)?|dd\+|dolby digital plus)\b/.test(lower)) return 'eac3';
+    if (/\bdts(?:-hd|-x)?(?:5\.1|7\.1)?\b/.test(lower)) return 'dts';
+    if (/\btruehd\b/.test(lower)) return 'truehd';
+    if (/\batmos\b/.test(lower)) return 'atmos';
     if (/\b(ac-?3|dd(?:5\.1|7\.1|5|7)|dolby digital)\b/.test(lower)) return 'ac3';
     if (/\baac(?:2\.0|5\.1|2|5)?\b/.test(lower)) return 'aac';
     if (/\b(mp3|opus)\b/.test(lower)) return 'aac';
@@ -494,13 +505,21 @@
     // sering bisu di Chrome Android, jadi turunkan jauh kalau browser
     // ini memang tidak bisa mendekodenya.
     var codec = streamAudioCodec(lower);
-    var assisted = (codec === 'ac3' || codec === 'eac3') &&
-      /\b(h\.?264|x264|avc)\b/.test(lower) && /\.mkv\b/.test(lower) &&
+    // Label HDHub sering hanya "Multi.DDP5.1.H.264" tanpa token MKV
+    // dan URL-nya tokenized tanpa ekstensi. Itu cukup untuk chip
+    // Audio dibantu; probe isi file tetap penentu akhir saat diputar.
+    var assisted = (codec === 'ac3' || codec === 'eac3' || codec === 'dts') &&
+      /\b(h\.?264|x264|avc)\b/.test(lower) &&
+      !/\.(mp4|webm|avi|wmv|mpd|m3u8)\b/.test(lower) &&
       !browserCanDecodeAudio(codec);
+    var probePotential = codec === 'atmos' &&
+      /\b(h\.?264|x264|avc)\b/.test(lower);
     if (codec === 'aac') score += 4;
     else if (assisted) score += 1;
+    else if (probePotential) score += 0.5;
     else if (codec && !browserCanDecodeAudio(codec)) score -= 8;
-    if (/\b(5\.1|7\.1)\b/.test(lower) && codec !== 'aac' && !assisted) score -= 2;
+    if (/\b(5\.1|7\.1)\b/.test(lower) && codec !== 'aac' && !assisted &&
+        !probePotential) score -= 2;
     if (/\b(2\.0|stereo)\b/.test(lower)) score += 1;
     audioPrefs().forEach(function (pref, i) {
       var weight = i === 0 ? 3 : 1.5;
@@ -511,8 +530,8 @@
         // audio file, dan trek default-nya sering Hindi. Turunkan urutannya.
         // Bantuan audio memilih trek dari metadata, jadi multi-audio
         // tidak lagi seberisiko file langsung biasa.
-        if (!assisted && /dual[ -]?audio|multi[ -]?audio|multi[ -]?language/.test(lower)) score -= weight;
-        if (!assisted && /hindi/.test(lower)) score -= weight;
+        if (!assisted && !probePotential && /dual[ -]?audio|multi[ -]?audio|multi[ -]?language/.test(lower)) score -= weight;
+        if (!assisted && !probePotential && /hindi/.test(lower)) score -= weight;
         if (isDubbedText(lower)) score -= weight;
       } else {
         var words = AUDIO_LANG_WORDS[langGroup(pref)] || [];
@@ -541,7 +560,11 @@
     var mimes = codec === 'hevc'
       ? ['video/mp4; codecs="hvc1.1.6.L93.B0"',
          'video/mp4; codecs="hev1.1.6.L93.B0"',
-         'video/mp4; codecs="hvc1"']
+         'video/mp4; codecs="hvc1"',
+         'video/x-matroska; codecs="hev1.1.6.L93.B0"',
+         'video/x-matroska; codecs="hvc1.1.6.L93.B0"',
+         'video/x-matroska; codecs="hev1"',
+         'video/x-matroska; codecs="hvc1"']
       : ['video/mp4; codecs="avc1.640028"'];
     var ok = false;
     try {
@@ -569,7 +592,9 @@
         hevc: browserCanDecodeVideo('hevc'),
         ac3: browserCanDecodeAudio('ac3'),
         eac3: browserCanDecodeAudio('eac3'),
-        dts: browserCanDecodeAudio('dts')
+        dts: browserCanDecodeAudio('dts'),
+        truehd: false,
+        atmos: false
       };
     }
     return streamCapsCache;
@@ -600,12 +625,13 @@
         probeCandidate: !!probeCandidate
       };
     }
-    function unknown(reason) {
-      // Format tidak terbaca dari label (mis. "PenguPlay 1080p"):
-      // file-nya bisa saja MKV AC3/EAC3. Tandai kandidat probe;
-      // bantuan hanya dimulai bila runtime membuktikan audionya bisu.
+    function unknown(reason, label) {
+      // Format/intinya tidak terbaca dari label (mis. "PenguPlay 1080p"
+      // atau "x264 Atmos"): file-nya bisa saja MKV AC3/EAC3/DTS.
+      // Tetap tampil dan jadi kandidat probe; bantuan hanya dimulai
+      // bila runtime membuktikan videonya jalan tapi audionya bisu.
       return {
-        category: 'unknown', label: 'Belum tentu bisa diputar',
+        category: 'unknown', label: label || 'Belum tentu bisa diputar',
         reason: reason, probeCandidate: true
       };
     }
@@ -617,10 +643,6 @@
       if (stream.externalUrl) return unplayable('tautan eksternal saja');
       if (stream.infoHash) return unplayable('torrent tanpa tautan langsung');
       return unplayable('tidak ada tautan putar langsung');
-    }
-    if (hints.notWebReady) return unplayable('add-on menandai tidak siap web');
-    if (stream.ytId || /(^|\.)youtube\.com\/|(^|\.)youtu\.be\//i.test(url)) {
-      return unplayable('YouTube');
     }
 
     var urlPath = url.split(/[?#]/)[0];
@@ -635,41 +657,84 @@
     }
     var isHls = container === 'm3u8' || /\.m3u8(\?|#|$)/i.test(url) ||
       /\bhls\b/.test(text);
+    var isYouTube = !!(stream.ytId ||
+      /(^|\.)youtube\.com\/|(^|\.)youtu\.be\//i.test(url));
+    // Probe runtime berlaku untuk semua file langsung non-HLS yang
+    // videonya terbukti jalan tapi bisu, termasuk label HEVC/DTS/
+    // Atmos. Label hanya untuk tampilan/urutan; isi file penentunya.
+    var directProbe = !isHls && !isYouTube;
 
+    if (isYouTube) return unplayable('YouTube');
+    if (hints.notWebReady) {
+      return unplayable('add-on menandai tidak siap web', directProbe);
+    }
     if (container === 'avi' || container === 'wmv' || container === 'mpd') {
-      return unplayable('kontainer ' + container.toUpperCase());
+      return unplayable('kontainer ' + container.toUpperCase(), directProbe);
     }
 
     var videoHevc = /\b(hevc|h\.?265|x265)\b/.test(scan);
     var videoH264 = /\b(h\.?264|x264|avc)\b/.test(scan);
     var audio = streamAudioCodec(scan);
+    var explicitNonMatroska = /^(mp4|webm|avi|wmv|mpd)$/.test(container);
+    var videoPlayableByLabel = videoH264 || (videoHevc && caps.hevc);
 
-    if (videoHevc && !caps.hevc) return unplayable('video HEVC/x265');
-    // MKV H.264 + AC3/EAC3: video diputar browser, trek audionya
-    // didemux dan didekode bantuan audio (audio-assist.js).
-    if (!isHls && container === 'mkv' && videoH264 && !videoHevc &&
-        (audio === 'ac3' || audio === 'eac3') && !caps[audio]) {
-      return assisted('MKV H.264 dengan audio ' + audio.toUpperCase() +
-        ' yang dibantu dekode di browser');
+    // H.264/x264 + DDP/AC3/EAC3/DTS cukup untuk chip Audio dibantu,
+    // walau label/URL tidak menyebut MKV (gaya HDHub:
+    // "Multi.DDP5.1.H.264", URL tokenized tanpa ekstensi). Kontainer
+    // eksplisit MP4/WebM dikecualikan; probe isi file tetap penentu
+    // akhir saat diputar. HEVC yang browser ini sanggup juga dibantu.
+    if (!isHls && !explicitNonMatroska && videoPlayableByLabel &&
+        (audio === 'ac3' || audio === 'eac3' || audio === 'dts') &&
+        !caps[audio]) {
+      return assisted('video ramah browser dengan audio ' +
+        audio.toUpperCase() + ' yang dibantu dekode di browser');
     }
-    if ((audio === 'ac3' || audio === 'eac3' || audio === 'dts') && !caps[audio]) {
-      // Label menyebut codec bisu tapi kontainer/video tidak terbaca:
-      // file aslinya bisa saja MKV yang bisa dibantu. Probe header
-      // Matroska saat runtime membuktikan bisu; HEVC sudah tersaring
-      // di atas dan tidak pernah di-probe.
-      return unplayable('audio ' + audio.toUpperCase(), !isHls);
+
+    if (videoHevc && !caps.hevc) {
+      // Jangan jadikan label HEVC penghalang probe: di perangkat
+      // pemilik video HEVC tertentu nyatanya jalan. Bila runtime
+      // membuktikan video maju tapi bisu, header file tetap di-probe.
+      return unplayable('video HEVC/x265', directProbe);
+    }
+
+    if (audio === 'atmos' && !explicitNonMatroska) {
+      // Atmos bisa berinti EAC3/DTS (bisa dibantu) atau TrueHD
+      // (belum bisa). Label tidak cukup; tampilkan sebagai audio
+      // yang akan diperiksa, bukan peringatan DTS yang menyesatkan.
+      return unknown('audio Atmos, inti codec ditentukan dari isi file',
+        'Audio diperiksa');
+    }
+
+    if ((audio === 'ac3' || audio === 'eac3' || audio === 'dts' ||
+         audio === 'truehd' || audio === 'atmos') && !caps[audio]) {
+      if (explicitNonMatroska) {
+        return unplayable('audio ' + audio.toUpperCase(), directProbe);
+      }
+      if (audio === 'truehd' && videoPlayableByLabel) {
+        // TrueHD eksplisit belum bisa dibantu, tapi tetap kandidat
+        // probe: file bisa punya trek AC3/EAC3/DTS lain yang dipilih
+        // dari metadata. Toast spesifik muncul bila hanya TrueHD.
+        return unplayable('audio TrueHD', directProbe);
+      }
+      // Codec bisu terbaca tapi kontainer/video tidak: file aslinya
+      // bisa saja MKV yang bisa dibantu. Metadata kosong bukan bukti
+      // tidak bisa diputar, jadi tampil berlabel pemeriksaan audio.
+      return unknown('audio ' + audio.toUpperCase() +
+        ', format file ditentukan dari isi file', 'Audio diperiksa');
     }
 
     if (isHls) return playable('HLS', 'stream HLS');
     if (container === 'mp4' || container === 'webm') {
-      // Kontainer terbaca ramah browser, tapi bila runtime membuktikan
-      // bisu, file aslinya mungkin MKV menyamar; probe boleh dicoba
-      // kecuali labelnya jelas AAC.
+      // Kontainer terbaca ramah browser. Bila runtime membuktikan
+      // bisu, file aslinya mungkin MKV menyamar; probe boleh dicoba.
+      // Server AAC normal tidak pernah sampai ke probe karena byte
+      // audio terdekodenya > 0.
       return playable('File langsung', 'kontainer ' + container.toUpperCase(),
-        audio !== 'aac');
+        directProbe);
     }
-    if (audio === 'aac' && (videoH264 || (videoHevc && caps.hevc))) {
-      return playable('File langsung', 'video dan audio AAC ramah browser');
+    if (audio === 'aac' && videoPlayableByLabel) {
+      return playable('File langsung', 'video dan audio AAC ramah browser',
+        directProbe);
     }
     return unknown('format/codec tidak terbaca dari label');
   }
@@ -2894,8 +2959,9 @@
       };
       var riskyCodec = streamAudioCodec(name + ' ' + title);
       var isAssisted = cls.category === 'assisted';
-      var codecWarn = !isAssisted && riskyCodec && riskyCodec !== 'aac' &&
-        !browserCanDecodeAudio(riskyCodec);
+      var isProbe = !isAssisted && !!cls.probeCandidate;
+      var codecWarn = !isAssisted && !isProbe && riskyCodec &&
+        riskyCodec !== 'aac' && !browserCanDecodeAudio(riskyCodec);
       var multiAudio = /dual[ -]?audio|multi[ -]?audio|multi[ -]?language/i.test(name + ' ' + title);
       var hindiMention = /hindi/i.test(name + ' ' + title);
       var isLast = !!(serverPickerState && serverPickerState.lastStream &&
@@ -2915,12 +2981,12 @@
             ' dibantu dekode di browser; trek bahasa dipilih dari metadata file ' +
             'mengikuti pengaturan dubbing.</span>'
           : '') +
-        (!isAssisted && cls.category === 'unknown' && cls.probeCandidate
-          ? '<span class="stream-note">Format file tidak terbaca dari label. ' +
-            'Kalau ternyata MKV dengan audio AC3/EAC3, audionya akan ' +
-            'dibantu otomatis saat diputar.</span>'
+        (isProbe && cls.category !== 'playable'
+          ? '<span class="stream-note">Audio akan diperiksa dari isi file saat diputar. ' +
+            'Kalau ternyata MKV dengan audio AC3/EAC3/DTS, audionya dibantu otomatis; ' +
+            'Atmos berinti TrueHD belum bisa dibantu.</span>'
           : '') +
-        (!isAssisted && (multiAudio || hindiMention)
+        (!isAssisted && !isProbe && (multiAudio || hindiMention)
           ? '<span class="stream-note stream-audio-warn">Multi-audio: di browser trek audionya tidak bisa diganti, ' +
             'yang bunyi trek bawaan file' + (hindiMention ? ' (sering Hindi)' : '') + '.</span>'
           : '') +
@@ -3227,9 +3293,10 @@
     var assistText = document.getElementById('audio-assist-text');
     var streamClass = classifyStream(stream);
     var needsAssist = streamClass.category === 'assisted';
-    // Server file langsung yang formatnya tidak terbaca dari label
-    // (mis. "PenguPlay 1080p") tetap kandidat: bantuan dimulai dari
-    // probe header Matroska bila runtime membuktikan audionya bisu.
+    // Semua file langsung non-HLS adalah kandidat probe runtime,
+    // termasuk label HEVC/DTS/Atmos dan label tanpa format seperti
+    // "PenguPlay 1080p". Bantuan dimulai hanya bila video terbukti
+    // maju tapi audionya bisu; isi file yang menentukan hasilnya.
     var probeCandidate = !!streamClass.probeCandidate && !needsAssist;
     var audioAssist = null;
     var audioAssistState = needsAssist ? 'loading' : 'off';
@@ -3346,17 +3413,24 @@
       if (audioAssist) audioAssist.setVolume(desiredVolume, desiredMuted);
     }
 
-    function assistFailed(probe) {
+    function assistFailed(probe, error) {
       if (audioAssistState === 'failed' || audioAssistState === 'off') return;
       audioAssistState = 'failed';
       audioAssist = null;
       if (assistPill) assistPill.hidden = true;
       applyVolume();
-      toast(probe
-        ? 'Stream ini bisu di browser (codec audio tidak didukung). ' +
-          'Kembali dan pilih server AAC/HLS ya.'
-        : 'Audio dibantu gagal untuk server ini. Video tetap jalan; ' +
-          'kalau bisu, kembali dan pilih server AAC/HLS ya.');
+      if (error && error.code === 'unsupported-audio-codec') {
+        var codecs = (error.codecs || []).join('/');
+        toast('Audio ' + (codecs || 'di file ini') +
+          ' belum bisa dibantu di browser. Video tetap jalan; ' +
+          'pilih server AAC atau berlabel Audio dibantu ya.');
+      } else {
+        toast(probe
+          ? 'Stream ini bisu di browser (codec audio tidak didukung). ' +
+            'Kembali dan pilih server AAC/HLS ya.'
+          : 'Audio dibantu gagal untuk server ini. Video tetap jalan; ' +
+            'kalau bisu, kembali dan pilih server AAC/HLS ya.');
+      }
       showControls();
     }
 
@@ -3381,7 +3455,7 @@
         : 'Menyiapkan audio dibantu…';
       assistPill.hidden = false;
       applyVolume();
-      import('./audio-assist.js?v=20261224-2').then(function (mod) {
+      import('./audio-assist.js?v=20261224-3').then(function (mod) {
         if (seq !== renderSeq || startSeq !== audioAssistStartSeq ||
             (audioAssistState !== 'loading' && audioAssistState !== 'probing')) return null;
         audioAssist = new mod.AudioAssist({
@@ -3404,9 +3478,9 @@
               applyVolume();
             }
           },
-          onError: function () {
+          onError: function (error) {
             if (seq === renderSeq && startSeq === audioAssistStartSeq) {
-              assistFailed(probe);
+              assistFailed(probe, error);
             }
           }
         });
@@ -3447,19 +3521,26 @@
           }
           return;
         }
-        // Tanpa penghitung byte terdekode, hanya probe atas bukti
-        // gabungan: label codec AC3/EAC3 dan tidak ada trek audio
-        // yang terekspos ke halaman. Label tak dikenal tanpa bukti
-        // runtime tidak di-probe, supaya server AAC tidak terganggu.
+        // Tanpa penghitung byte terdekode, bukti runtime pengganti:
+        // video sudah maju dan tidak ada trek audio yang terekspos,
+        // atau labelnya memang codec/inti yang rawan bisu (termasuk
+        // Atmos/DTS/TrueHD dan label tanpa format). Label AAC jelas
+        // tanpa bukti trek kosong tidak di-probe supaya server AAC
+        // normal tidak terganggu.
         if (advanced < 2.5) { scheduleSilenceCheck(); return; }
         silenceCheckDone = true;
         var labelCodec = streamAudioCodec(
           (stream.name || '') + ' ' + (stream.description || '') + ' ' +
           (stream.title || ''));
         var noTracks = !!(video.audioTracks && video.audioTracks.length === 0);
-        if (probeCandidate && noTracks &&
-            (labelCodec === 'ac3' || labelCodec === 'eac3')) {
+        var riskyOrUnknown = !labelCodec || labelCodec === 'ac3' ||
+          labelCodec === 'eac3' || labelCodec === 'dts' ||
+          labelCodec === 'truehd' || labelCodec === 'atmos';
+        if (probeCandidate && (noTracks || riskyOrUnknown)) {
           startAudioAssist('probe');
+        } else if (probeCandidate) {
+          toast('Stream ini bisu di browser (codec audio tidak didukung). Kembali dan pilih server AAC ya.');
+          showControls();
         }
       }, 4000);
     }

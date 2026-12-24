@@ -1,12 +1,13 @@
 /*
- * Bantuan audio AC3/EAC3 untuk Joyplay.
+ * Bantuan audio AC3/EAC3/DTS untuk Joyplay.
  *
  * Jalur prototipe yang dipilih setelah uji lokal:
  * parser EBML/Matroska sendiri (range request) + @audio/decode-eac3
- * (FFmpeg eac3 decoder WASM) + Web Audio API.
+ * (FFmpeg eac3 decoder WASM) / @audio/decode-dts (libdca WASM)
+ * + Web Audio API.
  *
- * Video H.264 tetap diputar native oleh browser dalam keadaan mute.
- * Modul ini membongkar trek AC3/EAC3 dari file MKV yang sama, memilih
+ * Video tetap diputar native oleh browser dalam keadaan mute.
+ * Modul ini membongkar trek AC3/EAC3/DTS dari file MKV yang sama, memilih
  * trek bahasa dari metadata, mendekodenya, lalu menjadwalkan PCM
  * mengikuti jam elemen <video>.
  */
@@ -123,16 +124,48 @@ function isOriginalText(text) {
   return /\b(original|orig|default)\b/i.test(String(text || ''));
 }
 
+export function supportedAudioCodec(track) {
+  const codec = String((track && track.codec) || '');
+  return codec === 'A_AC3' || codec === 'A_EAC3' || codec === 'A_DTS' ||
+    codec.startsWith('A_AC3/');
+}
+
+export function unsupportedAudioCodecs(tracks) {
+  const names = {
+    A_TRUEHD: 'TrueHD',
+    A_DTS: 'DTS',
+    A_AC3: 'AC3',
+    A_EAC3: 'EAC3'
+  };
+  const found = [];
+  for (const track of tracks || []) {
+    if (!track || track.type !== 2 || track.enabled === false) continue;
+    const codec = String(track.codec || '');
+    const name = names[codec] || (codec.startsWith('A_AC3/') ? 'AC3' : '');
+    if (name && !found.includes(name)) found.push(name);
+  }
+  return found;
+}
+
+export function unsupportedAudioError(tracks) {
+  const codecs = unsupportedAudioCodecs(tracks);
+  const error = new Error(
+    'Trek audio yang bisa dibantu tidak ditemukan di file ini' +
+    (codecs.length ? ' (isi file: ' + codecs.join('/') + ').' : '.'));
+  error.code = 'unsupported-audio-codec';
+  error.codecs = codecs;
+  return error;
+}
+
 /**
- * Pilih trek AC3/EAC3 berdasarkan preferensi dubbing.
+ * Pilih trek AC3/EAC3/DTS berdasarkan preferensi dubbing.
  * prefs contoh: ['original', ''] atau ['ind', 'eng'].
- * Metadata kosong: trek AC3/EAC3 pertama.
+ * Metadata kosong: trek yang bisa dibantu pertama.
  */
 export function chooseAudioTrack(tracks, prefs) {
   const candidates = (tracks || []).filter((track) =>
     track && track.type === 2 && track.enabled !== false &&
-    (track.codec === 'A_AC3' || track.codec === 'A_EAC3' ||
-      String(track.codec || '').startsWith('A_AC3/')));
+    supportedAudioCodec(track));
   if (!candidates.length) return null;
 
   const preferences = (prefs || []).filter(Boolean);
@@ -971,15 +1004,21 @@ export class AudioAssist {
     if (this.destroyed || this.disabled || this.state === 'loading' || this.state === 'active') return;
     this.setStatus('loading');
     try {
-      const module = await import('./vendor/decode-eac3/decode-eac3.js?v=20261224-2');
-      this.decoderFactory = module.decoder;
       this.reader = new HttpRangeReader(this.url, { proxyUrl: this.proxyUrl });
       this.demuxer = new MatroskaDemuxer(this.reader);
       await this.demuxer.init();
       this.track = chooseAudioTrack(this.demuxer.tracks, this.prefs);
       if (!this.track) {
-        throw new Error('Trek audio AC3/EAC3 tidak ditemukan di file ini.');
+        // Isi file penentu akhir: Atmos berinti EAC3/DTS sampai di
+        // sini sebagai A_EAC3/A_DTS dan dibantu; yang tersisa hanya
+        // TrueHD (atau codec lain) gagal spesifik supaya toast di
+        // player bisa menyebut codec-nya dengan benar.
+        throw unsupportedAudioError(this.demuxer.tracks);
       }
+      const module = this.track.codec === 'A_DTS'
+        ? await import('./vendor/decode-dts/decode-dts.js?v=20261224-3')
+        : await import('./vendor/decode-eac3/decode-eac3.js?v=20261224-3');
+      this.decoderFactory = module.decoder;
       const AudioContextClass = window.AudioContext || window.webkitAudioContext;
       if (!AudioContextClass) throw new Error('Web Audio API tidak tersedia di browser ini.');
       this.audioContext = new AudioContextClass({ latencyHint: 'interactive' });
@@ -1187,7 +1226,7 @@ export class AudioAssist {
 
     if (generation === this.generation && !scheduledAny &&
         !this.video.ended && this.video.currentTime > 1) {
-      throw new Error('Audio AC3/EAC3 tidak ditemukan pada posisi ini.');
+      throw new Error('Audio yang dibantu tidak ditemukan pada posisi ini.');
     }
   }
 
