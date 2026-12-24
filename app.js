@@ -1362,12 +1362,10 @@
     }
     if (continueSlot) bindContinueCards(continueSlot, refreshContinue);
     var spotlightTimer = null;
-    var spotlightSnapTimer = null;
-    var spotlightReadyFrame = null;
+    var spotlightAnimFrame = null;
     cleanupView = function () {
       if (spotlightTimer) { clearTimeout(spotlightTimer); spotlightTimer = null; }
-      if (spotlightSnapTimer) { clearTimeout(spotlightSnapTimer); spotlightSnapTimer = null; }
-      if (spotlightReadyFrame) { cancelAnimationFrame(spotlightReadyFrame); spotlightReadyFrame = null; }
+      if (spotlightAnimFrame) { cancelAnimationFrame(spotlightAnimFrame); spotlightAnimFrame = null; }
     };
     function buildSpotlight(metas) {
       var el = document.getElementById('spotlight');
@@ -1376,12 +1374,6 @@
       if (!items.length) return;
       var index = 0;
       var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      /* Clone slide pertama/terakhir supaya loop tetap geser satu arah. */
-      var loop = !reduceMotion && items.length > 1;
-      var displayItems = loop
-        ? [items[items.length - 1]].concat(items, [items[0]])
-        : items;
-      var position = loop ? 1 : 0;
 
       function firstMetaValue(value) {
         if (Array.isArray(value)) return value.length ? firstMetaValue(value[0]) : '';
@@ -1452,10 +1444,10 @@
       }
 
       el.hidden = false;
-      el.classList.remove('ready', 'dragging', 'no-content-transition');
+      el.classList.remove('dragging', 'transitioning');
       el.innerHTML =
-        '<div class="spotlight-viewport"><div class="spotlight-track">' +
-        displayItems.map(function (meta, i) {
+        '<div class="spotlight-viewport">' +
+        items.map(function (meta, i) {
           var type = meta.type || 'movie';
           var genres = meta.genres || meta.genre || [];
           if (!Array.isArray(genres)) genres = [genres];
@@ -1465,7 +1457,7 @@
             meta.runtime || '',
             meta.releaseInfo || meta.year || ''
           ].filter(Boolean);
-          return '<article class="spotlight-slide' + (i === position ? ' active' : '') + '">' +
+          return '<article class="spotlight-slide' + (i === index ? ' active' : '') + '">' +
             '<img class="spotlight-bg" src="' + esc(meta.background) + '" alt="" ' +
             'draggable="false" onerror="this.remove()">' +
             '<div class="spotlight-shade"></div>' +
@@ -1484,7 +1476,7 @@
             encodeURIComponent(meta.id) + '">Lihat Detail</a>' +
             '</div></article>';
         }).join('') +
-        '</div></div>' +
+        '</div>' +
         (items.length > 1
           ? '<div class="spotlight-dots" aria-label="Pilihan spotlight">' + items.map(function (_, di) {
               return '<button type="button" data-spot="' + di + '" class="' +
@@ -1493,16 +1485,28 @@
             }).join('') + '</div>'
           : '');
 
-      var track = el.querySelector('.spotlight-track');
       var slides = Array.prototype.slice.call(el.querySelectorAll('.spotlight-slide'));
       var dots = Array.prototype.slice.call(el.querySelectorAll('[data-spot]'));
+      var slideBgs = slides.map(function (slide) {
+        return slide.querySelector('.spotlight-bg');
+      });
+      var slideInners = slides.map(function (slide) {
+        return slide.querySelector('.spotlight-inner');
+      });
+      var slideDetails = slides.map(function (slide) {
+        return slide.querySelector('.spotlight-detail');
+      });
+
+      /* Posisi kontinu: 2,35 berarti 35% jalan dari slide 2 ke slide 3.
+         Kemajuan inilah yang menentukan opacity crossfade, jadi drag,
+         snap, flick, dan rotasi otomatis semua memakai jalur yang sama
+         dan transisi bisa diambil alih di tengah tanpa melompat. */
+      var pos = 0;
+      var animating = false;
+      var dragging = false;
 
       function clamp(value, min, max) {
         return Math.min(max, Math.max(min, value));
-      }
-      function applyTransform(dragPx) {
-        track.style.transform =
-          'translateX(calc(' + (-position * 100) + '% + ' + (dragPx || 0) + 'px))';
       }
       function syncDots(activeIndex) {
         dots.forEach(function (dot, di) {
@@ -1512,127 +1516,96 @@
           else dot.removeAttribute('aria-current');
         });
       }
-      function syncSlides() {
+      function renderBlend() {
+        var count = items.length;
+        if (!count) return;
+        var base = Math.floor(pos);
+        var progress = pos - base;
+        if (progress < 0.0001) { pos = base; progress = 0; }
+        else if (progress > 0.9999) { pos = base + 1; base = pos; progress = 0; }
+        var from = ((base % count) + count) % count;
+        var to = progress > 0 ? (from + 1) % count : from;
+        var settled = progress === 0 && !animating && !dragging;
+        el.classList.toggle('transitioning', !settled);
         slides.forEach(function (slide, i) {
-          var active = i === position;
-          slide.classList.toggle('active', active);
-          slide.setAttribute('aria-hidden', active ? 'false' : 'true');
-          slide.querySelectorAll('a, button').forEach(function (control) {
-            if (active) control.removeAttribute('tabindex');
-            else control.setAttribute('tabindex', '-1');
-          });
+          var opacity = 0;
+          if (i === from) opacity += 1 - progress;
+          if (i === to) opacity += progress;
+          slide.style.opacity = opacity.toFixed(3);
+          slide.style.visibility = opacity > 0.001 ? 'visible' : 'hidden';
+          slide.style.zIndex = i === to && progress > 0 ? '2' : i === from ? '1' : '0';
+          /* Parallax: latar bergeser ±24px, konten ±10px searah lebih
+             pelan, jadi slide lama dan baru bergerak berlawanan. */
+          var rel = i - pos;
+          while (rel > count / 2) rel -= count;
+          while (rel < -count / 2) rel += count;
+          rel = clamp(rel, -1, 1);
+          if (slideBgs[i]) {
+            slideBgs[i].style.transform =
+              'translateX(' + (rel * 24).toFixed(1) + 'px)';
+          }
+          if (slideInners[i]) {
+            slideInners[i].style.transform =
+              'translateX(' + (rel * 10).toFixed(1) + 'px)';
+          }
+          slide.classList.toggle('active', settled && i === from);
+          slide.setAttribute('aria-hidden', opacity > 0.001 ? 'false' : 'true');
+          if (slideDetails[i]) {
+            if (settled && i === from) slideDetails[i].removeAttribute('tabindex');
+            else slideDetails[i].setAttribute('tabindex', '-1');
+          }
         });
-        syncDots(index);
+        syncDots(((Math.round(pos) % count) + count) % count);
       }
-      function clearContentDragStyles() {
-        slides.forEach(function (slide) {
-          var inner = slide.querySelector('.spotlight-inner');
-          if (!inner) return;
-          inner.style.opacity = '';
-          inner.style.transform = '';
-        });
+      function settleSpotlight() {
+        var count = items.length;
+        pos = ((Math.round(pos) % count) + count) % count;
+        index = pos;
+        animating = false;
+        renderBlend();
       }
-      function updateContentDrag(totalOffsetPx) {
-        if (reduceMotion) return;
-        var width = el.clientWidth || 1;
-        var progress = clamp(Math.abs(totalOffsetPx) / width, 0, 1);
-        var incomingPosition = position + (totalOffsetPx < 0 ? 1 : -1);
-        slides.forEach(function (slide, i) {
-          var inner = slide.querySelector('.spotlight-inner');
-          if (!inner) return;
-          if (i === position) {
-            inner.style.opacity = String(1 - progress * 0.78);
-            inner.style.transform = 'translateY(' + (progress * 10).toFixed(1) + 'px)';
-          } else if (i === incomingPosition && totalOffsetPx !== 0) {
-            var incoming = clamp((progress - 0.06) / 0.72, 0, 1);
-            inner.style.opacity = String(incoming);
-            inner.style.transform = 'translateY(' + ((1 - incoming) * 18).toFixed(1) + 'px)';
+      function cancelSpotlightAnim() {
+        if (spotlightAnimFrame) {
+          cancelAnimationFrame(spotlightAnimFrame);
+          spotlightAnimFrame = null;
+        }
+        animating = false;
+      }
+      function animateSpotlightTo(target, durationMs) {
+        cancelSpotlightAnim();
+        if (reduceMotion || !durationMs || Math.abs(target - pos) < 0.0001) {
+          pos = target;
+          settleSpotlight();
+          return;
+        }
+        var startPos = pos;
+        var startTime = performance.now();
+        animating = true;
+        renderBlend();
+        function frame(now) {
+          if (seq !== renderSeq) { spotlightAnimFrame = null; return; }
+          var t = clamp((now - startTime) / durationMs, 0, 1);
+          var eased = 1 - Math.pow(1 - t, 3);
+          pos = startPos + (target - startPos) * eased;
+          if (t < 1) {
+            renderBlend();
+            spotlightAnimFrame = requestAnimationFrame(frame);
           } else {
-            inner.style.opacity = '';
-            inner.style.transform = '';
-          }
-        });
-        var previewStep = clamp(Math.round(-totalOffsetPx / width), -1, 1);
-        syncDots(((index + previewStep) % items.length + items.length) % items.length);
-      }
-      function currentTrackOffset() {
-        var width = el.clientWidth || 1;
-        var transform = window.getComputedStyle(track).transform;
-        var translateX = null;
-        if (transform && transform !== 'none') {
-          if (window.DOMMatrixReadOnly) {
-            try { translateX = new window.DOMMatrixReadOnly(transform).e; } catch (e) { /* abaikan */ }
-          }
-          if (translateX == null) {
-            var match = transform.match(/matrix\(([^)]+)\)/);
-            if (match) {
-              var parts = match[1].split(',').map(Number);
-              if (parts.length >= 6 && isFinite(parts[4])) translateX = parts[4];
-            }
+            spotlightAnimFrame = null;
+            pos = target;
+            settleSpotlight();
           }
         }
-        if (translateX == null || !isFinite(translateX)) return 0;
-        return clamp(translateX + position * width, -width, width);
+        spotlightAnimFrame = requestAnimationFrame(frame);
       }
       function scheduleAuto(delay) {
         if (spotlightTimer) { clearTimeout(spotlightTimer); spotlightTimer = null; }
         if (reduceMotion || items.length < 2) return;
         spotlightTimer = setTimeout(function () {
           if (seq !== renderSeq) return;
-          goTo(index + 1, false, true, 650);
+          animateSpotlightTo(Math.round(pos) + 1, 600);
           scheduleAuto(8000);
         }, delay || 8000);
-      }
-      function setTrackDuration(durationMs) {
-        track.style.setProperty(
-          '--spotlight-duration',
-          Math.round(clamp(durationMs || 620, 300, 700)) + 'ms'
-        );
-      }
-      function snapToReal() {
-        if (spotlightSnapTimer) {
-          clearTimeout(spotlightSnapTimer);
-          spotlightSnapTimer = null;
-        }
-        if (!loop) return;
-        if (position === 0) position = items.length;
-        else if (position === items.length + 1) position = 1;
-        else return;
-        track.style.transition = 'none';
-        el.classList.add('no-content-transition');
-        clearContentDragStyles();
-        applyTransform(0);
-        syncSlides();
-        void track.offsetWidth;
-        track.style.transition = '';
-        requestAnimationFrame(function () {
-          el.classList.remove('no-content-transition');
-        });
-      }
-      track.addEventListener('transitionend', function (event) {
-        if (event.propertyName === 'transform') snapToReal();
-      });
-      function goTo(next, manual, sequential, durationMs) {
-        var duration = durationMs || (manual ? 560 : 650);
-        setTrackDuration(duration);
-        if (loop && sequential && next === items.length) {
-          index = 0;
-          position = items.length + 1;
-        } else if (loop && sequential && next === -1) {
-          index = items.length - 1;
-          position = 0;
-        } else {
-          index = ((next % items.length) + items.length) % items.length;
-          position = loop ? index + 1 : index;
-        }
-        applyTransform(0);
-        syncSlides();
-        if (loop && (position === 0 || position === items.length + 1)) {
-          if (spotlightSnapTimer) clearTimeout(spotlightSnapTimer);
-          spotlightSnapTimer = setTimeout(snapToReal, duration + 90);
-        }
-        /* Setelah interaksi manual, rotasi berhenti sesaat lalu lanjut lagi. */
-        if (manual) scheduleAuto(12000);
       }
 
       dots.forEach(function (dot) {
@@ -1641,19 +1614,16 @@
         });
         dot.addEventListener('click', function () {
           var target = Number(dot.getAttribute('data-spot'));
-          if (target === index) {
+          var count = items.length;
+          var current = ((Math.round(pos) % count) + count) % count;
+          var delta = ((target - current) % count + count) % count;
+          if (delta > count / 2) delta -= count;
+          if (delta === 0 && Math.abs(pos - Math.round(pos)) < 0.0001) {
             scheduleAuto(12000);
             return;
           }
-          snapToReal();
-          var sequential =
-            target === index + 1 || target === index - 1 ||
-            (index === items.length - 1 && target === 0) ||
-            (index === 0 && target === items.length - 1);
-          var next = target;
-          if (sequential && index === items.length - 1 && target === 0) next = items.length;
-          if (sequential && index === 0 && target === items.length - 1) next = -1;
-          goTo(next, true, sequential, 560);
+          animateSpotlightTo(Math.round(pos) + delta, 560);
+          scheduleAuto(12000);
         });
       });
 
@@ -1661,18 +1631,6 @@
         var drag = null;
         var suppressClick = false;
 
-        function resistedDx(rawDx) {
-          var width = el.clientWidth || 1;
-          var dx = rawDx;
-          var atStart = !loop && position === 0 && rawDx > 0;
-          var atEnd = !loop && position === items.length - 1 && rawDx < 0;
-          if (atStart || atEnd) dx = rawDx * 0.34;
-          var limit = width * 0.94;
-          if (Math.abs(dx) > limit) {
-            dx = Math.sign(dx) * (limit + (Math.abs(dx) - limit) * 0.3);
-          }
-          return dx;
-        }
         function recordSample(event) {
           var now = performance.now();
           drag.samples.push({ x: event.clientX, t: now });
@@ -1689,22 +1647,20 @@
           if (elapsed < 16) return 0;
           return (last.x - first.x) / elapsed;
         }
-        function finishDragVisual() {
-          el.classList.remove('dragging');
-          clearContentDragStyles();
-        }
 
         el.addEventListener('pointerdown', function (event) {
           if (event.button !== undefined && event.button !== 0) return;
           if (spotlightTimer) { clearTimeout(spotlightTimer); spotlightTimer = null; }
-          snapToReal();
+          /* Ambil alih transisi yang sedang jalan dari posisi visualnya. */
+          cancelSpotlightAnim();
+          renderBlend();
           drag = {
             id: event.pointerId,
             startX: event.clientX,
             startY: event.clientY,
-            dx: 0,
+            startPos: pos,
+            startIndex: Math.round(pos),
             effectiveDx: 0,
-            baseOffset: currentTrackOffset(),
             horizontal: false,
             samples: [{ x: event.clientX, t: performance.now() }]
           };
@@ -1717,34 +1673,49 @@
             if (Math.abs(dx) < 4 && Math.abs(dy) < 4) return;
             if (Math.abs(dy) > 6 && Math.abs(dy) > Math.abs(dx) * 1.15) {
               drag = null;
+              animateSpotlightTo(Math.round(pos), 420);
               scheduleAuto(8000);
               return;
             }
             if (Math.abs(dx) < 6 || Math.abs(dx) < Math.abs(dy)) return;
             drag.horizontal = true;
+            dragging = true;
             el.classList.add('dragging');
             if (el.setPointerCapture) {
               try { el.setPointerCapture(drag.id); } catch (e) { /* abaikan */ }
             }
           }
           recordSample(event);
-          drag.dx = dx;
-          /* Kurangi ambang kunci arah supaya track tidak melompat saat mulai mengikuti jari. */
+          /* Kurangi ambang kunci arah supaya crossfade tidak melompat
+             saat mulai mengikuti jari. */
           drag.effectiveDx = dx - Math.sign(dx) * Math.min(6, Math.abs(dx));
-          var totalOffset = drag.baseOffset + resistedDx(drag.effectiveDx);
-          drag.totalOffset = totalOffset;
-          applyTransform(totalOffset);
-          updateContentDrag(totalOffset);
+          var width = el.clientWidth || 1;
+          var deltaSlides = -drag.effectiveDx / width;
+          if (Math.abs(deltaSlides) > 1) {
+            deltaSlides = Math.sign(deltaSlides) *
+              (1 + (Math.abs(deltaSlides) - 1) * 0.3);
+          }
+          pos = drag.startPos + deltaSlides;
+          renderBlend();
           if (event.cancelable) event.preventDefault();
         });
         function endDrag(event, cancelled) {
           if (!drag || event.pointerId !== drag.id) return;
           var wasHorizontal = drag.horizontal;
-          var dx = drag.effectiveDx;
+          var startIndex = drag.startIndex;
+          var startPos = drag.startPos;
           var velocity = wasHorizontal && !cancelled ? dragVelocity(event) : 0;
           drag = null;
-          finishDragVisual();
+          dragging = false;
+          el.classList.remove('dragging');
           if (!wasHorizontal) {
+            /* Ketukan yang mengambil alih transisi: selesaikan ke slide
+               terdekat supaya tidak berhenti di tengah gradasi. */
+            if (Math.abs(pos - Math.round(pos)) > 0.0001) {
+              animateSpotlightTo(Math.round(pos), 420);
+            } else {
+              renderBlend();
+            }
             scheduleAuto(8000);
             return;
           }
@@ -1752,24 +1723,17 @@
           setTimeout(function () { suppressClick = false; }, 0);
 
           var width = el.clientWidth || 1;
-          var projectedDx = resistedDx(dx) + velocity * 170;
-          var threshold = width * 0.18;
+          var projectedDelta = (pos - startPos) - velocity * 170 / width;
           var direction = 0;
-          if (!cancelled && projectedDx <= -threshold) direction = 1;
-          else if (!cancelled && projectedDx >= threshold) direction = -1;
-
-          if (!loop && direction === 1 && index === items.length - 1) direction = 0;
-          if (!loop && direction === -1 && index === 0) direction = 0;
-
-          var duration = clamp(620 - Math.abs(velocity) * 170, 340, 620);
-          if (direction !== 0) {
-            goTo(index + direction, true, true, duration);
-          } else {
-            setTrackDuration(cancelled ? 420 : clamp(520 - Math.abs(velocity) * 120, 360, 520));
-            applyTransform(0);
-            syncSlides();
-            scheduleAuto(12000);
-          }
+          if (!cancelled && projectedDelta >= 0.18) direction = 1;
+          else if (!cancelled && projectedDelta <= -0.18) direction = -1;
+          var target = startIndex + direction;
+          var distance = Math.abs(target - pos);
+          var duration = clamp(
+            220 + distance * 400 - Math.abs(velocity) * 60, 220, 620
+          );
+          animateSpotlightTo(target, cancelled ? Math.max(duration, 360) : duration);
+          scheduleAuto(12000);
         }
         el.addEventListener('pointerup', function (event) { endDrag(event, false); });
         el.addEventListener('pointercancel', function (event) { endDrag(event, true); });
@@ -1782,18 +1746,7 @@
         el.addEventListener('dragstart', function (event) { event.preventDefault(); });
       }
 
-      applyTransform(0);
-      syncSlides();
-      if (reduceMotion) {
-        el.classList.add('ready');
-      } else {
-        spotlightReadyFrame = requestAnimationFrame(function () {
-          spotlightReadyFrame = requestAnimationFrame(function () {
-            spotlightReadyFrame = null;
-            if (seq === renderSeq) el.classList.add('ready');
-          });
-        });
-      }
+      renderBlend();
       scheduleAuto(8000);
     }
 

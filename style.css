@@ -1812,7 +1812,7 @@ body.player-mode .app { padding: 0; max-width: none; }
 }
 .poster-meta { color: var(--faint); }
 
-/* Hero spotlight: ukuran tetap, geser menyamping, gradasi ke hitam */
+/* Hero spotlight: ukuran tetap, crossfade bertumpuk, gradasi ke hitam */
 .spotlight {
   aspect-ratio: 16 / 7;
   min-height: 0;
@@ -1829,21 +1829,26 @@ body.player-mode .app { padding: 0; max-width: none; }
 }
 .spotlight.dragging { cursor: grabbing; }
 .spotlight-viewport { position: absolute; inset: 0; overflow: hidden; }
-.spotlight-track {
-  display: flex;
-  height: 100%;
-  transition: transform var(--spotlight-duration, 620ms) cubic-bezier(0.22, 0.61, 0.36, 1);
+.spotlight.dragging { touch-action: none; }
+/* Slide ditumpuk; opacity crossfade diatur app.js mengikuti kemajuan
+   geser, jadi di tengah transisi dua slide terlihat menyatu. */
+.spotlight-slide {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  opacity: 0;
+  visibility: hidden;
+  will-change: opacity;
+}
+.spotlight-slide.active { opacity: 1; visibility: visible; }
+.spotlight-bg {
+  opacity: 1;
+  /* Overscan 28px tiap sisi supaya parallax ±24px tidak membuka tepi. */
+  left: -28px;
+  right: auto;
+  width: calc(100% + 56px);
   will-change: transform;
 }
-.spotlight.dragging .spotlight-track { transition: none; }
-.spotlight.dragging { touch-action: none; }
-.spotlight-slide {
-  position: relative;
-  flex: 0 0 100%;
-  height: 100%;
-  overflow: hidden;
-}
-.spotlight-bg { opacity: 1; }
 .spotlight-shade {
   background: linear-gradient(
     to top,
@@ -1866,23 +1871,18 @@ body.player-mode .app { padding: 0; max-width: none; }
   align-items: center;
   justify-content: flex-end;
   text-align: center;
-  opacity: 0;
-  transform: translateY(18px);
-  transition:
-    opacity 0.42s ease,
-    transform 0.58s cubic-bezier(0.22, 0.61, 0.36, 1);
-  pointer-events: none;
-}
-.spotlight.ready .spotlight-slide.active .spotlight-inner {
+  /* Konten memudar bersama slide-nya (opacity slide), transform hanya
+     parallax halus dari app.js. */
   opacity: 1;
-  transform: translateY(0);
-  transition-delay: 0.07s;
+  pointer-events: none;
+  will-change: transform;
 }
-.spotlight.dragging .spotlight-inner,
-.spotlight.no-content-transition .spotlight-inner {
-  transition: none;
-}
-.spotlight-detail { pointer-events: auto; }
+/* Hanya tombol slide aktif yang sudah menetap yang bisa diklik;
+   selama drag/transisi tidak ada tombol yang menerima klik. */
+.spotlight-detail { pointer-events: none; }
+.spotlight-slide.active .spotlight-detail { pointer-events: auto; }
+.spotlight.transitioning .spotlight-detail,
+.spotlight.dragging .spotlight-detail { pointer-events: none; }
 .spotlight-brand {
   min-height: clamp(64px, 10vw, 118px);
   display: grid;
@@ -2431,7 +2431,8 @@ body.player-mode .app { padding: 0; max-width: none; }
   .library-card[data-poster-enter] {
     animation: none !important;
   }
-  .spotlight-inner {
+  .spotlight-inner,
+  .spotlight-bg {
     transition: none !important;
     transform: none !important;
   }
