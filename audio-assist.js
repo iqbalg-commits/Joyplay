@@ -1522,14 +1522,19 @@ export class AudioAssist {
       // Analyser di jalur keluaran untuk deteksi senyap: bantuan
       // aktif + konteks running + PCM berenergi tapi level keluaran
       // nol berarti jalur keluarannya yang bermasalah.
+      // destGain memisahkan keluaran speaker dari tap PiP: saat PiP,
+      // speaker halaman dibisukan dan suara hanya keluar dari
+      // jendela PiP, tanpa mematikan tap-nya.
+      this.destGain = this.audioContext.createGain();
+      this.destGain.connect(this.audioContext.destination);
       if (this.audioContext.createAnalyser) {
         this.analyser = this.audioContext.createAnalyser();
         this.analyser.fftSize = 2048;
         this.analyserData = new Float32Array(this.analyser.fftSize);
         this.gain.connect(this.analyser);
-        this.analyser.connect(this.audioContext.destination);
+        this.analyser.connect(this.destGain);
       } else {
-        this.gain.connect(this.audioContext.destination);
+        this.gain.connect(this.destGain);
       }
       this.bindContextState();
       this.bindVideoEvents();
@@ -1579,6 +1584,22 @@ export class AudioAssist {
   // play). Dipanggil app pada setiap ketukan, bukan hanya saat
   // konteks terlihat suspended, supaya keadaan tertahan selalu
   // punya jalan keluar yang terlihat pemilik.
+  // Tap audio bantuan untuk PiP canvas: suara Inggris hasil dekode
+  // ikut ke jendela PiP. Speaker halaman dibisukan lewat
+  // setSpeakerMuted selama PiP supaya tidak dobel.
+  mediaStream() {
+    if (!this.audioContext || !this.gain) return null;
+    if (!this.pipDestination) {
+      this.pipDestination = this.audioContext.createMediaStreamDestination();
+      (this.analyser || this.gain).connect(this.pipDestination);
+    }
+    return this.pipDestination.stream;
+  }
+
+  setSpeakerMuted(muted) {
+    if (this.destGain) this.destGain.gain.value = muted ? 0 : 1;
+  }
+
   unlock() {
     if (!this.audioContext || this.destroyed || this.disabled) return;
     if (this.gain) {

@@ -3636,6 +3636,7 @@
       if (playerLocked) {
         controlsEl.classList.remove('visible');
         wrap.classList.remove('controls-visible');
+        document.body.classList.remove('player-controls-on');
         toast('Layar dikunci. Ketuk gembok untuk membuka.');
       } else {
         showControls();
@@ -3765,19 +3766,20 @@
     }
 
     function syncPlayIcon() {
-      // Sesuai maunya Iqbal: film pause tombolnya garis dua,
-      // film jalan tombolnya segitiga play.
+      // Konvensional: film pause tombolnya logo play, film jalan
+      // tombolnya logo pause garis dua.
       var playing = !video.paused && !video.ended;
       // Ikonnya SVG: properti hidden tidak memantul ke atribut,
       // jadi tampil/sembunyi diatur lewat style langsung.
-      iconPlay.style.display = playing ? '' : 'none';
-      iconPause.style.display = playing ? 'none' : '';
+      iconPlay.style.display = playing ? 'none' : '';
+      iconPause.style.display = playing ? '' : 'none';
     }
 
     function showControls() {
       if (playerLocked) return;
       controlsEl.classList.add('visible');
       wrap.classList.add('controls-visible');
+      document.body.classList.add('player-controls-on');
       clearTimeout(hideTimer);
       if (!video.paused && !video.ended) {
         hideTimer = setTimeout(function () {
@@ -3787,6 +3789,7 @@
           if (!video.paused && !video.ended && !panelOpen) {
             controlsEl.classList.remove('visible');
             wrap.classList.remove('controls-visible');
+            document.body.classList.remove('player-controls-on');
           }
         }, 3000);
       }
@@ -4115,44 +4118,119 @@
     document.getElementById('btn-server').addEventListener('click', goBack);
     document.getElementById('btn-fullscreen').addEventListener('click', function () { toggleFullscreen(); showControls(); });
 
-    // PiP dengan subtitle: jendela PiP hanya menampilkan elemen
-    // video, jadi subtitle gambar-sendiri tidak ikut. Selama PiP,
-    // trek subtitle bawaan dinyalakan (mode showing) supaya teksnya
-    // digambar browser di dalam jendela PiP; keluar PiP kembali ke
-    // tampilan subtitle kita sendiri.
+    // PiP dengan subtitle: Chrome Android tidak menggambar trek
+    // subtitle bawaan di jendela PiP, jadi film + teks subtitle
+    // digambar ke canvas, lalu canvas itulah yang masuk PiP.
+    // Audio ikut dari trek video, atau dari bantuan audio bila aktif.
     var pipBtn = document.getElementById('btn-pip');
-    function setNativeSubtitleShowing(showing) {
-      if (!video.textTracks) return;
-      Array.prototype.forEach.call(video.textTracks, function (tt) {
-        tt.mode = showing ? 'showing' : 'hidden';
-      });
-      var render = document.getElementById('subtitle-render');
-      if (render) render.style.visibility = showing ? 'hidden' : '';
+    var pipCanvas = null;
+    var pipVideo = null;
+    var pipFrame = 0;
+    function drawPipFrame(force) {
+      if (!pipCanvas || (!force && !document.pictureInPictureElement)) return;
+      var ctx = pipCanvas.getContext('2d');
+      try { ctx.drawImage(video, 0, 0, pipCanvas.width, pipCanvas.height); }
+      catch (e) { /* frame belum siap */ }
+      var renderText = document.getElementById('subtitle-render-text');
+      var text = renderText ? renderText.textContent.trim() : '';
+      if (text) {
+        var cfg = settings();
+        var fontPx = Math.round(pipCanvas.height * 0.052 *
+          clampSubtitleSize(cfg.subtitleSize) / 100);
+        ctx.font = '700 ' + fontPx + 'px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.lineJoin = 'round';
+        var lines = text.split('\n');
+        var lineHeight = fontPx * 1.25;
+        var baseY = pipCanvas.height * (1 - (Number(cfg.subtitlePosition) || 0) / 100) -
+          fontPx * 0.6;
+        lines.forEach(function (line, i) {
+          var y = baseY - (lines.length - 1 - i) * lineHeight;
+          ctx.strokeStyle = 'rgba(0,0,0,0.9)';
+          ctx.lineWidth = Math.max(3, fontPx / 7);
+          ctx.strokeText(line, pipCanvas.width / 2, y);
+          ctx.fillStyle = '#fff';
+          ctx.fillText(line, pipCanvas.width / 2, y);
+        });
+      }
+      pipFrame = requestAnimationFrame(drawPipFrame);
+    }
+    function stopPipCanvas() {
+      cancelAnimationFrame(pipFrame);
+      if (pipVideo) {
+        pipVideo.pause();
+        pipVideo.srcObject = null;
+      }
     }
     if (pipBtn) {
-      if (!document.pictureInPictureEnabled || !video.requestPictureInPicture) {
-        pipBtn.hidden = true;
-      }
+      if (!document.pictureInPictureEnabled) pipBtn.hidden = true;
       pipBtn.addEventListener('click', function () {
         if (document.pictureInPictureElement) {
           document.exitPictureInPicture().catch(function () { /* abaikan */ });
           return;
         }
-        setNativeSubtitleShowing(true);
-        video.requestPictureInPicture().catch(function () {
-          setNativeSubtitleShowing(false);
+        try {
+          var vw = video.videoWidth || 1280;
+          var vh = video.videoHeight || 720;
+          var scale = Math.min(1, 1280 / vw);
+          pipCanvas = document.createElement('canvas');
+          pipCanvas.width = Math.round(vw * scale);
+          pipCanvas.height = Math.round(vh * scale);
+          var stream = pipCanvas.captureStream(30);
+          var audioAdded = false;
+          if (audioAssist && audioAssist.mediaStream) {
+            var assistStream = audioAssist.mediaStream();
+            if (assistStream) {
+              assistStream.getAudioTracks().forEach(function (t) {
+                stream.addTrack(t); audioAdded = true;
+              });
+            }
+          }
+          if (!audioAdded && video.captureStream) {
+            video.captureStream().getAudioTracks().forEach(function (t) {
+              stream.addTrack(t);
+            });
+          }
+          pipVideo = document.createElement('video');
+          pipVideo.muted = false;
+          pipVideo.playsInline = true;
+          pipVideo.srcObject = stream;
+          document.body.appendChild(pipVideo);
+          pipVideo.style.cssText = 'position:fixed;width:2px;height:2px;opacity:0;pointer-events:none;';
+          drawPipFrame(true);
+          pipVideo.play().then(function () {
+            return pipVideo.requestPictureInPicture();
+          }).catch(function () {
+            stopPipCanvas();
+            toast('PiP tidak bisa dibuka untuk video ini.');
+          });
+        } catch (e) {
+          stopPipCanvas();
           toast('PiP tidak bisa dibuka untuk video ini.');
-        });
+        }
         showControls();
       });
-      video.addEventListener('enterpictureinpicture', function () {
+      var pipMutedVideo = false;
+      document.addEventListener('enterpictureinpicture', function () {
         pipBtn.classList.add('is-on');
-        setNativeSubtitleShowing(true);
-      });
-      video.addEventListener('leavepictureinpicture', function () {
+        // Suara hanya dari jendela PiP, jangan dobel dengan halaman.
+        if (audioAssist && audioAssist.setSpeakerMuted) {
+          audioAssist.setSpeakerMuted(true);
+        } else if (!video.muted) {
+          pipMutedVideo = true;
+          video.muted = true;
+        }
+        cancelAnimationFrame(pipFrame);
+        drawPipFrame();
+      }, true);
+      document.addEventListener('leavepictureinpicture', function () {
         pipBtn.classList.remove('is-on');
-        setNativeSubtitleShowing(false);
-      });
+        if (audioAssist && audioAssist.setSpeakerMuted) {
+          audioAssist.setSpeakerMuted(false);
+        }
+        if (pipMutedVideo) { video.muted = false; pipMutedVideo = false; }
+        stopPipCanvas();
+      }, true);
     }
 
     function lockLandscape() {

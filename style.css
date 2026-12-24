@@ -3164,3 +3164,12 @@ body.player-locked #btn-ratio { display: none !important; }
 .video-wrap ::selection { background: transparent; }
 
 .chip-recommended { background: var(--accent); color: #04150a; font-weight: 800; }
+
+/* Bar atas ikut sembunyi bersama bar bawah dan tombol tengah;
+   saat terkunci hanya gemboknya yang tetap terlihat. */
+.player-top { opacity: 0; transition: opacity 0.25s ease; }
+.player-top .player-icon-btn { pointer-events: none; }
+body.player-controls-on .player-top,
+body.player-locked .player-top { opacity: 1; }
+body.player-controls-on .player-top .player-icon-btn { pointer-events: auto; }
+body.player-locked #btn-lock { pointer-events: auto; }
