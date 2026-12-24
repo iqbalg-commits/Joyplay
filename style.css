@@ -2958,3 +2958,14 @@ body.topbar-solid .topbar {
 }
 /* Ikon suara bisu: slash merah. */
 #btn-mute.is-muted { color: #ef4444; }
+
+/* Tombol 10 detik tanpa bubble: teks saja, transparansi 60%. */
+.tap-seek-btn {
+  background: transparent;
+  border: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  opacity: 0.6;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.8);
+}
+.tap-seek-btn:active { background: transparent; opacity: 1; color: var(--accent); }

@@ -3708,9 +3708,10 @@
     }
 
     function syncPlayIcon() {
+      // Saat pause ikonnya garis dua, saat jalan ikon play.
       var playing = !video.paused && !video.ended;
-      iconPlay.hidden = playing;
-      iconPause.hidden = !playing;
+      iconPlay.hidden = !playing;
+      iconPause.hidden = playing;
     }
 
     function showControls() {
@@ -3814,7 +3815,7 @@
         : 'Menyiapkan audio dibantu…';
       renderAssistUI();
       applyVolume();
-      import('./audio-assist.js?v=20261224-22').then(function (mod) {
+      import('./audio-assist.js?v=20261224-23').then(function (mod) {
         if (seq !== renderSeq || startSeq !== audioAssistStartSeq ||
             (audioAssistState !== 'loading' && audioAssistState !== 'probing')) return null;
         audioAssist = new mod.AudioAssist({
