@@ -588,14 +588,26 @@
     var text = ((stream.name || '') + ' ' + (stream.description || '') + ' ' +
       (stream.title || '') + ' ' + (hints.filename || '')).toLowerCase();
 
-    function unplayable(reason) {
-      return { category: 'unplayable', label: 'Tidak bisa diputar di browser', reason: reason };
+    function unplayable(reason, probeCandidate) {
+      return {
+        category: 'unplayable', label: 'Tidak bisa diputar di browser',
+        reason: reason, probeCandidate: !!probeCandidate
+      };
     }
-    function playable(label, reason) {
-      return { category: 'playable', label: label, reason: reason };
+    function playable(label, reason, probeCandidate) {
+      return {
+        category: 'playable', label: label, reason: reason,
+        probeCandidate: !!probeCandidate
+      };
     }
     function unknown(reason) {
-      return { category: 'unknown', label: 'Belum tentu bisa diputar', reason: reason };
+      // Format tidak terbaca dari label (mis. "PenguPlay 1080p"):
+      // file-nya bisa saja MKV AC3/EAC3. Tandai kandidat probe;
+      // bantuan hanya dimulai bila runtime membuktikan audionya bisu.
+      return {
+        category: 'unknown', label: 'Belum tentu bisa diputar',
+        reason: reason, probeCandidate: true
+      };
     }
     function assisted(reason) {
       return { category: 'assisted', label: 'Audio dibantu', reason: reason };
@@ -641,12 +653,20 @@
         ' yang dibantu dekode di browser');
     }
     if ((audio === 'ac3' || audio === 'eac3' || audio === 'dts') && !caps[audio]) {
-      return unplayable('audio ' + audio.toUpperCase());
+      // Label menyebut codec bisu tapi kontainer/video tidak terbaca:
+      // file aslinya bisa saja MKV yang bisa dibantu. Probe header
+      // Matroska saat runtime membuktikan bisu; HEVC sudah tersaring
+      // di atas dan tidak pernah di-probe.
+      return unplayable('audio ' + audio.toUpperCase(), !isHls);
     }
 
     if (isHls) return playable('HLS', 'stream HLS');
     if (container === 'mp4' || container === 'webm') {
-      return playable('File langsung', 'kontainer ' + container.toUpperCase());
+      // Kontainer terbaca ramah browser, tapi bila runtime membuktikan
+      // bisu, file aslinya mungkin MKV menyamar; probe boleh dicoba
+      // kecuali labelnya jelas AAC.
+      return playable('File langsung', 'kontainer ' + container.toUpperCase(),
+        audio !== 'aac');
     }
     if (audio === 'aac' && (videoH264 || (videoHevc && caps.hevc))) {
       return playable('File langsung', 'video dan audio AAC ramah browser');
@@ -2895,6 +2915,11 @@
             ' dibantu dekode di browser; trek bahasa dipilih dari metadata file ' +
             'mengikuti pengaturan dubbing.</span>'
           : '') +
+        (!isAssisted && cls.category === 'unknown' && cls.probeCandidate
+          ? '<span class="stream-note">Format file tidak terbaca dari label. ' +
+            'Kalau ternyata MKV dengan audio AC3/EAC3, audionya akan ' +
+            'dibantu otomatis saat diputar.</span>'
+          : '') +
         (!isAssisted && (multiAudio || hindiMention)
           ? '<span class="stream-note stream-audio-warn">Multi-audio: di browser trek audionya tidak bisa diganti, ' +
             'yang bunyi trek bawaan file' + (hindiMention ? ' (sering Hindi)' : '') + '.</span>'
@@ -3202,8 +3227,16 @@
     var assistText = document.getElementById('audio-assist-text');
     var streamClass = classifyStream(stream);
     var needsAssist = streamClass.category === 'assisted';
+    // Server file langsung yang formatnya tidak terbaca dari label
+    // (mis. "PenguPlay 1080p") tetap kandidat: bantuan dimulai dari
+    // probe header Matroska bila runtime membuktikan audionya bisu.
+    var probeCandidate = !!streamClass.probeCandidate && !needsAssist;
     var audioAssist = null;
     var audioAssistState = needsAssist ? 'loading' : 'off';
+    var audioAssistAttempted = needsAssist;
+    var audioAssistStartSeq = 0;
+    var silenceCheckDone = false;
+    var silenceTimer = null;
     var desiredVolume = 1;
     var desiredMuted = false;
     var hls = null;
@@ -3313,31 +3346,50 @@
       if (audioAssist) audioAssist.setVolume(desiredVolume, desiredMuted);
     }
 
-    function assistFailed() {
+    function assistFailed(probe) {
       if (audioAssistState === 'failed' || audioAssistState === 'off') return;
       audioAssistState = 'failed';
       audioAssist = null;
       if (assistPill) assistPill.hidden = true;
       applyVolume();
-      toast('Audio dibantu gagal untuk server ini. Video tetap jalan; ' +
-        'kalau bisu, kembali dan pilih server AAC/HLS ya.');
+      toast(probe
+        ? 'Stream ini bisu di browser (codec audio tidak didukung). ' +
+          'Kembali dan pilih server AAC/HLS ya.'
+        : 'Audio dibantu gagal untuk server ini. Video tetap jalan; ' +
+          'kalau bisu, kembali dan pilih server AAC/HLS ya.');
       showControls();
     }
 
-    function startAudioAssist() {
-      if (!needsAssist) return;
-      audioAssistState = 'loading';
-      assistText.textContent = 'Menyiapkan audio dibantu…';
+    // mode 'label': label sudah membuktikan MKV AC3/EAC3, langsung bantu.
+    // mode 'probe': label tidak jelas tapi runtime membuktikan bisu;
+    // probe header Matroska lewat AudioAssist yang sama. Selama probe
+    // video TIDAK dibisukan dulu, jadi tidak ada kedip mute dan server
+    // AAC yang salah deteksi tidak ikut senyap. Probe hanya sekali
+    // per stream yang diputar.
+    function startAudioAssist(mode) {
+      var probe = mode === 'probe';
+      if (probe) {
+        if (!probeCandidate || audioAssistAttempted) return;
+      } else if (!needsAssist) {
+        return;
+      }
+      audioAssistAttempted = true;
+      var startSeq = ++audioAssistStartSeq;
+      audioAssistState = probe ? 'probing' : 'loading';
+      assistText.textContent = probe
+        ? 'Memeriksa audio…'
+        : 'Menyiapkan audio dibantu…';
       assistPill.hidden = false;
       applyVolume();
-      import('./audio-assist.js').then(function (mod) {
-        if (seq !== renderSeq || audioAssistState !== 'loading') return null;
+      import('./audio-assist.js?v=20261224-2').then(function (mod) {
+        if (seq !== renderSeq || startSeq !== audioAssistStartSeq ||
+            (audioAssistState !== 'loading' && audioAssistState !== 'probing')) return null;
         audioAssist = new mod.AudioAssist({
           video: video,
           url: stream.url,
           prefs: audioPrefs(),
           onStatus: function (state, detail) {
-            if (seq !== renderSeq) return;
+            if (seq !== renderSeq || startSeq !== audioAssistStartSeq) return;
             if (state === 'active') {
               audioAssistState = 'active';
               var track = (detail && detail.track) || {};
@@ -3353,19 +3405,69 @@
             }
           },
           onError: function () {
-            if (seq === renderSeq) assistFailed();
+            if (seq === renderSeq && startSeq === audioAssistStartSeq) {
+              assistFailed(probe);
+            }
           }
         });
         audioAssist.setVolume(desiredVolume, desiredMuted);
         return audioAssist.start();
       }).catch(function () {
-        if (seq === renderSeq) assistFailed();
+        if (seq === renderSeq && startSeq === audioAssistStartSeq) {
+          assistFailed(probe);
+        }
       });
+    }
+
+    // Deteksi bisu runtime: video jalan beberapa detik tapi tidak ada
+    // byte audio yang terdekode. Server AAC normal decoded-nya > 0,
+    // jadi tidak pernah di-probe. Toast bisu lama hanya muncul bila
+    // probe tidak berlaku atau sudah gagal.
+    function scheduleSilenceCheck() {
+      if (silenceCheckDone || audioAssistAttempted) return;
+      if (audioAssistState === 'loading' || audioAssistState === 'probing' ||
+          audioAssistState === 'active') return;
+      clearTimeout(silenceTimer);
+      var startAt = video.currentTime || 0;
+      silenceTimer = setTimeout(function () {
+        if (seq !== renderSeq || silenceCheckDone || audioAssistAttempted) return;
+        if (video.paused || video.ended) return; // dijadwalkan ulang saat playing
+        if (desiredMuted || desiredVolume === 0) return; // tidak bisa dinilai
+        var advanced = (video.currentTime || 0) - startAt;
+        var decoded = video.webkitAudioDecodedByteCount;
+        if (typeof decoded === 'number') {
+          if (decoded > 0) { silenceCheckDone = true; return; }
+          if (advanced < 2.5) { scheduleSilenceCheck(); return; }
+          silenceCheckDone = true;
+          if (probeCandidate) {
+            startAudioAssist('probe');
+          } else {
+            toast('Stream ini bisu di browser (codec audio tidak didukung). Kembali dan pilih server AAC ya.');
+            showControls();
+          }
+          return;
+        }
+        // Tanpa penghitung byte terdekode, hanya probe atas bukti
+        // gabungan: label codec AC3/EAC3 dan tidak ada trek audio
+        // yang terekspos ke halaman. Label tak dikenal tanpa bukti
+        // runtime tidak di-probe, supaya server AAC tidak terganggu.
+        if (advanced < 2.5) { scheduleSilenceCheck(); return; }
+        silenceCheckDone = true;
+        var labelCodec = streamAudioCodec(
+          (stream.name || '') + ' ' + (stream.description || '') + ' ' +
+          (stream.title || ''));
+        var noTracks = !!(video.audioTracks && video.audioTracks.length === 0);
+        if (probeCandidate && noTracks &&
+            (labelCodec === 'ac3' || labelCodec === 'eac3')) {
+          startAudioAssist('probe');
+        }
+      }, 4000);
     }
 
     document.getElementById('audio-assist-off').addEventListener('click', function () {
       var assist = audioAssist;
       audioAssist = null;
+      audioAssistStartSeq += 1; // batalkan probe/bantuan yang masih dimuat
       audioAssistState = 'off';
       assistPill.hidden = true;
       if (assist) {
@@ -3380,11 +3482,13 @@
       desiredMuted = !desiredMuted;
       if (!desiredMuted && desiredVolume === 0) desiredVolume = 1;
       applyVolume();
+      if (!desiredMuted) scheduleSilenceCheck();
     });
     volumeBar.addEventListener('input', function () {
       desiredVolume = Number(volumeBar.value);
       desiredMuted = desiredVolume === 0;
       applyVolume();
+      if (!desiredMuted) scheduleSilenceCheck();
     });
 
     document.getElementById('btn-ff').addEventListener('click', function () { seekBy(30); showControls(); });
@@ -3600,15 +3704,7 @@
     });
     video.addEventListener('playing', function () {
       loadingEl.hidden = true; syncPlayIcon();
-      setTimeout(function () {
-        if (seq !== renderSeq || video.paused || desiredMuted || desiredVolume === 0) return;
-        if (audioAssistState === 'loading' || audioAssistState === 'active') return;
-        var decoded = video.webkitAudioDecodedByteCount;
-        if (typeof decoded === 'number' && decoded === 0 && video.currentTime > 2) {
-          toast('Stream ini bisu di browser (codec audio tidak didukung). Kembali dan pilih server AAC ya.');
-          showControls();
-        }
-      }, 4000);
+      scheduleSilenceCheck();
     });
     video.addEventListener('canplay', function () { loadingEl.hidden = true; });
     video.addEventListener('error', function () {
@@ -3676,7 +3772,7 @@
     var url = stream.url;
     var isHls = /\.m3u8(\?|#|$)/i.test(url);
     applyVolume();
-    startAudioAssist();
+    startAudioAssist('label');
     if (isHls && window.Hls && window.Hls.isSupported()) {
       hls = new window.Hls();
       hls.loadSource(url);
@@ -3704,6 +3800,8 @@
     cleanupView = function () {
       document.removeEventListener('keydown', onKeydown);
       clearTimeout(hideTimer);
+      clearTimeout(silenceTimer);
+      audioAssistStartSeq += 1;
       saveCurrentProgress(true);
       if (audioAssist) {
         try { audioAssist.destroy(); } catch (e) { /* abaikan */ }

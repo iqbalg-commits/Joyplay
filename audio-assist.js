@@ -971,7 +971,7 @@ export class AudioAssist {
     if (this.destroyed || this.disabled || this.state === 'loading' || this.state === 'active') return;
     this.setStatus('loading');
     try {
-      const module = await import('./vendor/decode-eac3/decode-eac3.js');
+      const module = await import('./vendor/decode-eac3/decode-eac3.js?v=20261224-2');
       this.decoderFactory = module.decoder;
       this.reader = new HttpRangeReader(this.url, { proxyUrl: this.proxyUrl });
       this.demuxer = new MatroskaDemuxer(this.reader);
