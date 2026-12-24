@@ -100,7 +100,11 @@ ini.
 
 ## Struktur
 
-- `index.html` — kerangka SPA (hash routing): sidebar + top bar pencarian
+- `index.html` — kerangka SPA (hash routing): bar atas desktop
+  (logo, Beranda/Jelajah/Pustaka, pencarian, dropdown profil berisi
+  Add-on/Pengaturan/Keluar) + pill bawah mobile
+  (Beranda/Pencarian/Pustaka/Profil); hero beranda desktop menampilkan
+  sinopsis metadata (clamp 3 baris), mobile tanpa sinopsis
 - `login.html` — halaman masuk profil
 - `style.css` — tema hitam, aksen hijau
 - `app.js` — router, profil, klien protokol add-on Stremio, sinkron add-on,

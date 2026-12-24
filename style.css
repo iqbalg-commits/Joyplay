@@ -2530,3 +2530,184 @@ body.player-mode .app { padding: 0; max-width: none; }
   .ff-btn { padding: 0 5px; }
   .audio-assist-btn-label { font-size: 11.5px; }
 }
+
+/* ---------- Bar atas desktop ala referensi Idlix ----------
+   Desktop (>860px): sidebar kiri hilang, semua navigasi di bar atas
+   sticky tembus pandang + blur: logo kiri, menu Beranda/Jelajah/
+   Pustaka di sebelahnya, pencarian + profil di kanan. Konten lebar
+   penuh tanpa sisa ruang sidebar. Mobile (<=860px) tidak berubah:
+   pill bawah + brand kecil di topbar tetap seperti sebelumnya. */
+.top-brand, .top-nav, .top-profile { display: none; }
+
+@media (min-width: 861px) {
+  .sidebar { display: none; }
+  .main-col { margin-left: 0; }
+  .app { max-width: none; }
+
+  .topbar {
+    min-height: 68px;
+    gap: 30px;
+    padding: 10px var(--pad-x);
+    background: rgba(0, 0, 0, 0.78);
+    backdrop-filter: blur(16px) saturate(1.2);
+    -webkit-backdrop-filter: blur(16px) saturate(1.2);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .top-brand { display: block; flex: none; line-height: 0; }
+  .top-brand-logo { height: 36px; width: auto; }
+
+  .top-nav {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+  }
+  .top-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 15px;
+    border-radius: 999px;
+    color: var(--muted);
+    font-weight: 600;
+    font-size: 15px;
+    line-height: 1.2;
+    transition: color 0.15s ease, background 0.15s ease;
+  }
+  .top-link svg { width: 19px; height: 19px; flex: none; }
+  .top-link:hover { color: var(--text); background: var(--panel-2); }
+  .top-link.active {
+    color: var(--accent);
+    background: rgba(34, 197, 94, 0.13);
+  }
+
+  .search-form { margin-left: auto; flex: 0 1 340px; min-width: 180px; }
+  .search-form input { padding-right: 46px; }
+  .search-submit {
+    position: absolute;
+    right: 5px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 34px;
+    height: 34px;
+    display: grid;
+    place-items: center;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--muted);
+    transition: color 0.15s ease, background 0.15s ease;
+  }
+  .search-submit svg { width: 17px; height: 17px; }
+  .search-submit:hover { color: var(--accent); background: var(--panel-2); }
+
+  .top-profile { display: block; position: relative; flex: none; }
+  .top-profile-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 5px 14px 5px 5px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--panel);
+    color: var(--text);
+    font-size: 14.5px;
+    font-weight: 700;
+    line-height: 1.2;
+    transition: border-color 0.15s ease, background 0.15s ease;
+  }
+  .top-profile-button:hover { border-color: var(--accent); background: var(--panel-2); }
+  .top-profile-button.active { border-color: var(--accent); color: var(--accent); }
+  .top-profile-button .profile-avatar { width: 34px; height: 34px; font-size: 15px; }
+  .top-profile-name {
+    max-width: 140px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .top-profile-chevron { width: 16px; height: 16px; flex: none; color: var(--faint); }
+
+  .top-profile-menu {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 10px);
+    z-index: 70;
+    width: 248px;
+    padding: 8px;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: rgba(20, 20, 20, 0.97);
+    box-shadow: 0 22px 56px rgba(0, 0, 0, 0.55);
+  }
+  .top-profile-head {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    padding: 8px 12px 10px;
+    border-bottom: 1px solid var(--line-soft);
+    margin-bottom: 6px;
+    line-height: 1.3;
+  }
+  .top-profile-head strong {
+    font-size: 15px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .top-profile-head span { color: var(--faint); font-size: 12.5px; font-weight: 600; }
+  .top-profile-item {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    width: 100%;
+    padding: 10px 12px;
+    border: none;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 14.5px;
+    font-weight: 600;
+    text-align: left;
+    transition: color 0.15s ease, background 0.15s ease;
+  }
+  .top-profile-item svg { width: 19px; height: 19px; flex: none; }
+  .top-profile-item:hover { color: var(--text); background: var(--panel-2); }
+  .top-profile-item.active { color: var(--accent); background: rgba(34, 197, 94, 0.12); }
+  .top-profile-logout { color: var(--danger); }
+  .top-profile-logout:hover { color: var(--danger); }
+  .top-profile-logout[disabled] { opacity: 0.55; cursor: wait; }
+
+  /* Sinopsis hero desktop: dari metadata, clamp 3 baris, di bawah
+     meta/badge dan di atas tombol Lihat Detail. */
+  .spotlight-desc {
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    max-width: 680px;
+    margin: 12px auto 0;
+    color: #e5e5e5;
+    font-size: 16px;
+    line-height: 1.55;
+    text-shadow: 0 2px 14px rgba(0, 0, 0, 0.9);
+  }
+}
+
+/* Desktop sempit: bar atas tetap satu baris tanpa tumpang tindih. */
+@media (min-width: 861px) and (max-width: 1150px) {
+  .topbar { gap: 16px; }
+  .top-brand-logo { height: 32px; }
+  .top-link { padding: 8px 11px; font-size: 14.5px; }
+  .search-form { flex-basis: 240px; }
+}
+@media (min-width: 861px) and (max-width: 1020px) {
+  .top-profile-name { display: none; }
+  .top-profile-button { padding-right: 10px; }
+  .top-link svg { display: none; }
+}
+
+/* Mobile: sinopsis hero tidak tampil, bar atas desktop disembunyikan
+   (pill bawah + brand kecil tetap seperti sebelumnya). */
+@media (max-width: 860px) {
+  .spotlight-desc { display: none; }
+}

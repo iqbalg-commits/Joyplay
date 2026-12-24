@@ -1727,6 +1727,9 @@
             '</div>' +
             '<p class="spotlight-meta">' + esc(metaParts.join(' \u2022 ')) + '</p>' +
             spotlightBadgesHTML(meta) +
+            (meta.description
+              ? '<p class="spotlight-desc">' + esc(meta.description) + '</p>'
+              : '') +
             '<a class="spotlight-detail" href="#/detail/' + encodeURIComponent(type) + '/' +
             encodeURIComponent(meta.id) + '">Lihat Detail</a>' +
             '</div></article>';
@@ -3791,7 +3794,7 @@
         : 'Menyiapkan audio dibantu…';
       renderAssistUI();
       applyVolume();
-      import('./audio-assist.js?v=20261224-9').then(function (mod) {
+      import('./audio-assist.js?v=20261224-10').then(function (mod) {
         if (seq !== renderSeq || startSeq !== audioAssistStartSeq ||
             (audioAssistState !== 'loading' && audioAssistState !== 'probing')) return null;
         audioAssist = new mod.AudioAssist({
@@ -5184,6 +5187,7 @@
     var mobile = document.getElementById('mobile-profile');
     var avatar = document.getElementById('profile-avatar');
     var name = document.getElementById('profile-name');
+    var menuName = document.getElementById('profile-menu-name');
     var logoutButton = document.getElementById('logout-button');
     var mobileAvatar = document.getElementById('mobile-profile-avatar');
     var mobileName = document.getElementById('mobile-profile-name');
@@ -5191,7 +5195,11 @@
     var navAvatar = document.getElementById('nav-profile-avatar');
 
     if (avatar) avatar.textContent = initial;
-    if (name) name.textContent = displayName;
+    if (name) {
+      name.textContent = displayName;
+      name.title = displayName;
+    }
+    if (menuName) menuName.textContent = displayName;
     if (logoutButton) logoutButton.hidden = profileOpen;
     if (card) card.hidden = false;
 
@@ -5277,6 +5285,37 @@
   document.querySelectorAll('[data-logout]').forEach(function (button) {
     button.addEventListener('click', logout);
   });
+
+  /* Dropdown profil di bar atas desktop: Add-on, Pengaturan, Keluar.
+     Tertutup saat klik di luar, Esc, memilih menu, atau pindah halaman. */
+  (function bindProfileMenu() {
+    var button = document.getElementById('profile-menu-button');
+    var menu = document.getElementById('profile-menu');
+    if (!button || !menu) return;
+    function closeMenu() {
+      menu.hidden = true;
+      button.setAttribute('aria-expanded', 'false');
+    }
+    button.addEventListener('click', function (event) {
+      event.stopPropagation();
+      var opening = menu.hidden;
+      menu.hidden = !opening;
+      button.setAttribute('aria-expanded', opening ? 'true' : 'false');
+    });
+    menu.addEventListener('click', function (event) {
+      if (event.target.closest('a, button')) closeMenu();
+    });
+    document.addEventListener('click', function (event) {
+      if (!menu.hidden && !event.target.closest('#profile-card')) closeMenu();
+    });
+    document.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape' && !menu.hidden) {
+        closeMenu();
+        button.focus();
+      }
+    });
+    window.addEventListener('hashchange', closeMenu);
+  })();
 
   window.addEventListener('hashchange', route);
   initializeApp();
