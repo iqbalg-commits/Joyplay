@@ -3795,7 +3795,7 @@
         : 'Menyiapkan audio dibantu…';
       renderAssistUI();
       applyVolume();
-      import('./audio-assist.js?v=20261224-16').then(function (mod) {
+      import('./audio-assist.js?v=20261224-17').then(function (mod) {
         if (seq !== renderSeq || startSeq !== audioAssistStartSeq ||
             (audioAssistState !== 'loading' && audioAssistState !== 'probing')) return null;
         audioAssist = new mod.AudioAssist({
@@ -5152,12 +5152,9 @@
     var hero = document.getElementById('spotlight');
     var hasHero = !!(hero && !hero.hidden && hero.offsetHeight > 0);
     document.body.classList.toggle('has-hero', hasHero);
-    var solid = true;
-    if (hasHero) {
-      // Sekali scroll saja bar hitam blur langsung muncul,
-      // tidak menunggu melewati hero.
-      solid = window.scrollY > 24;
-    }
+    // Bar hitam blur hanya muncul setelah halaman di-scroll;
+    // di paling atas selalu transparan tanpa bar (ala Idlix).
+    var solid = window.scrollY > 24;
     document.body.classList.toggle('topbar-solid', solid);
   }
   function queueTopbarUpdate() {

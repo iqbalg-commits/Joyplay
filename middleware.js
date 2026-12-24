@@ -6,12 +6,12 @@
 
 const COOKIE_NAME = 'joyplay_session';
 const KEY_PREFIX = 'joyplay-session-v1\0';
-const PUBLIC_PATHS = new Set(['/login.html', '/api/login', '/api/logout', '/style.css', '/logo.svg', '/favicon.svg']);
+const PUBLIC_PATHS = new Set(['/login.html', '/api/login', '/api/logout', '/style.css', '/logo.svg', '/favicon.svg', '/logo.png', '/search.png']);
 
 export const config = {
   matcher: [
     '/',
-    '/((?!login\\.html$|api/login$|api/logout$|style\\.css$|logo\\.svg$|favicon\\.svg$).+)',
+    '/((?!login\\.html$|api/login$|api/logout$|style\\.css$|logo\\.svg$|favicon\\.svg$|logo\\.png$|search\\.png$).+)',
   ],
 };
 

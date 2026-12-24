@@ -2832,3 +2832,24 @@ body.player-mode .app { padding: 0; max-width: none; }
   .mobile-search svg { width: 21px; height: 21px; }
   .mobile-brand { filter: drop-shadow(0 1px 6px rgba(0, 0, 0, 0.55)); }
 }
+
+/* Hero mulai dari paling atas halaman menembus bawah logo/search
+   melayang, tanpa bergantung kelas JS. */
+@media (max-width: 860px) {
+  .app:has(> .spotlight:not([hidden])) { padding-top: 0; }
+  .app:has(> .spotlight:not([hidden])) > .spotlight {
+    margin-top: 0;
+    height: calc(clamp(420px, 60svh, 620px) + 52px);
+    max-height: 672px;
+  }
+  .mobile-search-icon { width: 21px; height: 21px; display: block; }
+}
+@media (min-width: 861px) {
+  .app:has(> .spotlight:not([hidden])) { padding-top: 0; }
+  .app:has(> .spotlight:not([hidden])) > .spotlight {
+    margin-top: 0;
+    aspect-ratio: auto;
+    height: calc(100vw * 7 / 16 + 58px);
+    max-height: 818px;
+  }
+}
