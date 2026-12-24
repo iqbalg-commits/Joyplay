@@ -1832,10 +1832,11 @@ body.player-mode .app { padding: 0; max-width: none; }
 .spotlight-track {
   display: flex;
   height: 100%;
-  transition: transform 0.55s cubic-bezier(0.22, 0.61, 0.36, 1);
+  transition: transform var(--spotlight-duration, 620ms) cubic-bezier(0.22, 0.61, 0.36, 1);
   will-change: transform;
 }
 .spotlight.dragging .spotlight-track { transition: none; }
+.spotlight.dragging { touch-action: none; }
 .spotlight-slide {
   position: relative;
   flex: 0 0 100%;
@@ -1859,13 +1860,29 @@ body.player-mode .app { padding: 0; max-width: none; }
   z-index: 2;
   max-width: none;
   width: auto;
-  padding: 32px 24px 26px;
+  padding: 32px 24px 58px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: flex-end;
   text-align: center;
+  opacity: 0;
+  transform: translateY(18px);
+  transition:
+    opacity 0.42s ease,
+    transform 0.58s cubic-bezier(0.22, 0.61, 0.36, 1);
+  pointer-events: none;
 }
+.spotlight.ready .spotlight-slide.active .spotlight-inner {
+  opacity: 1;
+  transform: translateY(0);
+  transition-delay: 0.07s;
+}
+.spotlight.dragging .spotlight-inner,
+.spotlight.no-content-transition .spotlight-inner {
+  transition: none;
+}
+.spotlight-detail { pointer-events: auto; }
 .spotlight-brand {
   min-height: clamp(64px, 10vw, 118px);
   display: grid;
@@ -1890,11 +1907,42 @@ body.player-mode .app { padding: 0; max-width: none; }
   margin: 0 0 10px;
   text-shadow: 0 2px 14px rgba(0, 0, 0, 0.9);
 }
-.spotlight-rating {
+.spotlight-badges {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 4px;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 2px 0 4px;
+  color: #fff;
+  font-weight: 700;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.9);
+}
+.spotlight-cert {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1.5px solid rgba(255, 255, 255, 0.78);
+  border-radius: 7px;
+  padding: 3px 9px;
+  background: rgba(0, 0, 0, 0.18);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  line-height: 1.25;
+}
+.spotlight-cert-sep { opacity: 0.55; font-weight: 500; }
+.spotlight-badge-dot {
+  width: 4px;
+  height: 4px;
+  flex: none;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.72);
+}
+.spotlight-imdb {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
 }
 .imdb-badge {
   background: #f5c518;
@@ -1905,8 +1953,14 @@ body.player-mode .app { padding: 0; max-width: none; }
   font-weight: 900;
   letter-spacing: 0.02em;
   line-height: 1.25;
+  text-shadow: none;
 }
-.spotlight-rating strong { color: #f5c518; font-size: 17px; }
+.spotlight-imdb strong { color: #f5c518; font-size: 17px; }
+.spotlight-language {
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
 .spotlight-detail {
   margin-top: 18px;
   background: #fff;
@@ -1920,13 +1974,26 @@ body.player-mode .app { padding: 0; max-width: none; }
 }
 .spotlight-detail:hover { background: #e5e5e5; }
 .spotlight-detail:active { transform: translateY(1px); }
-.spotlight-dots { margin-top: 18px; align-items: center; }
+.spotlight-dots {
+  position: absolute;
+  left: 50%;
+  bottom: 24px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  transform: translateX(-50%);
+}
 .spotlight-dots button {
   width: 8px;
   height: 8px;
+  flex: none;
+  border: none;
   border-radius: 999px;
+  padding: 0;
   background: rgba(255, 255, 255, 0.45);
-  transition: width 0.25s ease, background 0.25s ease;
+  transition: width 0.32s cubic-bezier(0.22, 0.61, 0.36, 1), background 0.25s ease;
 }
 .spotlight-dots button.active { width: 28px; background: #fff; }
 
@@ -2179,16 +2246,23 @@ body.player-mode .app { padding: 0; max-width: none; }
   .app { padding-bottom: 118px; }
 
   .spotlight {
-    aspect-ratio: 4 / 5;
-    max-height: none;
+    aspect-ratio: auto;
+    height: clamp(420px, 60svh, 620px);
+    min-height: 420px;
+    max-height: 620px;
     margin-bottom: 30px;
   }
-  .spotlight-inner { padding: 24px 18px 22px; }
+  .spotlight-inner { padding: 24px 18px 56px; }
   .spotlight-brand { min-height: 92px; margin-bottom: 12px; }
   .spotlight-logo { max-height: 92px; }
   .spotlight-title { font-size: clamp(34px, 11vw, 48px); }
   .spotlight-meta { font-size: 15px; }
+  .spotlight-badges { gap: 8px; }
+  .spotlight-cert { font-size: 12px; padding: 3px 8px; }
+  .spotlight-imdb strong { font-size: 16px; }
+  .spotlight-language { font-size: 13px; }
   .spotlight-detail { padding: 13px 32px; font-size: 16px; }
+  .spotlight-dots { bottom: 22px; }
 
   .catalog-title { font-size: 21px; }
   .see-all { width: 36px; height: 36px; }
@@ -2356,5 +2430,15 @@ body.player-mode .app { padding: 0; max-width: none; }
   .continue-card[data-poster-enter],
   .library-card[data-poster-enter] {
     animation: none !important;
+  }
+  .spotlight-inner {
+    transition: none !important;
+    transform: none !important;
+  }
+  .spotlight-slide.active .spotlight-inner {
+    opacity: 1 !important;
+  }
+  .spotlight-dots button {
+    transition: none !important;
   }
 }
