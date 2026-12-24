@@ -3314,9 +3314,10 @@
       render.style.bottom = 'calc(' + (Number(cfg.subtitlePosition) || 0) + '% + 28px)';
       var span = document.getElementById('subtitle-render-text');
       if (span) {
-        span.style.color = cfg.subtitleColor;
-        span.style.background = bg;
-        span.style.fontWeight = cfg.subtitleBold ? '700' : '400';
+        // Gaya Netflix: putih tebal, tanpa kotak latar.
+        span.style.color = '#ffffff';
+        span.style.background = 'transparent';
+        span.style.fontWeight = '700';
       }
     }
   }
