@@ -3274,3 +3274,36 @@ body.topbar-solid .topbar::before {
   .spotlight-brand{justify-content:flex-start;text-align:left}
   .spotlight-logo{margin-left:0}
 }
+
+/* ===== Cleanup web 2026-12-25 ===== */
+/* Overlap: konten halaman non-hero tidak lagi tertutup bar atas.
+   Overlap logo judul hero dengan bar atas memang disengaja, tidak diubah. */
+@media (max-width:860px){
+  .app{padding-top:92px}
+  .spotlight{margin-top:-92px}
+  .search-hero{margin-top:14px}
+}
+body.topbar-solid:not(.has-hero) .topbar{background:rgba(0,0,0,.94)}
+body.topbar-solid:not(.has-hero) .topbar::before{background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none}
+.search-hero .eyebrow{margin-bottom:10px;line-height:1.4}
+.search-hero .page-title{line-height:1.18}
+/* Lihat Detail 20% lebih kecil */
+.spotlight-detail{padding:11px 29px!important;font-size:13.5px!important;margin-top:14px}
+@media (max-width:860px){.spotlight-detail{padding:10px 26px!important;font-size:13px!important}}
+/* Foto pemeran */
+.cast-title{font-size:17px;font-weight:800;margin:20px 0 12px}
+.cast-row{display:flex;gap:16px;overflow-x:auto;padding:2px 2px 12px;scrollbar-width:none}
+.cast-row::-webkit-scrollbar{display:none}
+.cast-card{flex:0 0 84px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:3px;color:var(--text)}
+.cast-photo{position:relative;width:72px;height:72px;border-radius:50%;overflow:hidden;background:var(--panel-2);border:1px solid var(--line);display:grid;place-items:center;flex:none}
+.cast-photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.cast-initials{font-weight:800;font-size:20px;color:var(--accent)}
+.cast-name{font-size:12.5px;font-weight:700;line-height:1.25}
+.cast-character{font-size:11.5px;color:var(--muted);line-height:1.25}
+/* Kunci PIN + pencarian katalog add-on */
+.pin-gate{display:flex;justify-content:center;padding:28px 0 60px}
+.pin-card{width:min(380px,100%);background:var(--panel);border:1px solid var(--line-soft);border-radius:22px;padding:28px}
+.pin-card .page-sub{margin-bottom:18px}
+.pin-input{text-align:center;font-size:22px;letter-spacing:.5em;margin-bottom:12px}
+.pin-submit{width:100%;justify-content:center}
+.addon-catalog-search{margin:4px 0 6px}

@@ -1440,15 +1440,19 @@
     return '<div class="skeleton-row" aria-hidden="true">' + cards + '</div>';
   }
 
+  function cleanCatalogTitle(name) {
+    var title = String(name || '').trim();
+    var suffix = /\s*[\u2022\-|\u2013\u2014:]\s*(film|serial|series|movie|movies|tv\s*show|anime)\s*$/i;
+    while (suffix.test(title)) title = title.replace(suffix, '').trim();
+    return title;
+  }
+
   function catalogSectionHTML(entry, index) {
     var cat = entry.catalog;
-    var title = (cat.name || cat.id) + ' - ' +
-      (cat.type === 'series' ? 'Serial' : typeLabel(cat.type));
+    var title = cleanCatalogTitle(cat.name || cat.id);
     return '<section class="catalog-section" data-catalog-index="' + index + '">' +
       '<div class="catalog-head">' +
       '<h2 class="catalog-title">' + esc(title) + '</h2>' +
-      '<button type="button" class="catalog-hide" data-hide-row="' +
-      esc(catalogKeyOf(entry)) + '">Sembunyikan</button>' +
       '<a class="see-all" href="#/discover" data-see-all="' + esc(catalogKeyOf(entry)) +
       '" data-see-all-type="' + esc(cat.type) + '" aria-label="Lihat semua ' + esc(title) +
       '" title="Lihat semua">' +
@@ -2136,10 +2140,8 @@
     await ensureManifests();
     if (seq !== renderSeq) return;
 
-    var hiddenRows = settings().hiddenRows || [];
     var cats = catalogList().filter(function (entry) {
-      return !catalogNeedsExtra(entry.catalog) &&
-        hiddenRows.indexOf(catalogKeyOf(entry)) === -1;
+      return !catalogNeedsExtra(entry.catalog);
     });
     var container = document.getElementById('catalogs');
     if (!container) return;
@@ -2154,15 +2156,6 @@
     }
 
     container.innerHTML = cats.map(catalogSectionHTML).join('');
-    container.querySelectorAll('[data-hide-row]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var cfg = settings();
-        cfg.hiddenRows = (cfg.hiddenRows || []).concat([btn.getAttribute('data-hide-row')]);
-        updateSettings({ hiddenRows: cfg.hiddenRows });
-        toast('Baris disembunyikan. Tampilkan lagi di Pengaturan.');
-        route();
-      });
-    });
     container.querySelectorAll('[data-see-all]').forEach(function (link) {
       link.addEventListener('click', function (event) {
         discoverState.type = link.getAttribute('data-see-all-type') || 'movie';
@@ -2408,8 +2401,7 @@
         'search:' + trimmedQuery + ':' + catalogKeyOf(r.entry));
       return '<section class="catalog-section">' +
         '<div class="catalog-head"><h2 class="catalog-title">' +
-        esc((cat.name || cat.id) + ' - ' + (cat.type === 'series' ? 'Serial' : typeLabel(cat.type))) + '</h2>' +
-        '<span class="catalog-source">' + esc(r.entry.addon.manifest.name) + '</span></div>' +
+        esc(cleanCatalogTitle(cat.name || cat.id)) + '</h2></div>' +
         '<div class="poster-grid">' +
         r.metas.map(function (m) {
           return posterCard(m, cat.type,
@@ -2542,7 +2534,7 @@
       catalogSelect.innerHTML = entries.map(function (entry) {
         var cat = entry.catalog;
         return '<option value="' + esc(catalogKeyOf(entry)) + '">' +
-          esc((cat.name || cat.id) + ' · ' + entry.addon.manifest.name) + '</option>';
+          esc(cleanCatalogTitle(cat.name || cat.id)) + '</option>';
       }).join('');
       var entry = currentEntry();
       discoverState.catalogKey = catalogKeyOf(entry);
@@ -2709,12 +2701,62 @@
     return '';
   }
 
+  function creditName(entry) {
+    if (!entry) return '';
+    return typeof entry === 'string' ? entry : (entry.name || entry.title || '');
+  }
+
   function creditLinks(names) {
     var list = Array.isArray(names) ? names : (names ? [names] : []);
-    return list.map(function (name) {
+    return list.map(creditName).filter(Boolean).map(function (name) {
       return '<a class="credit-link" href="#/search/' + encodeURIComponent(name) + '">' +
         esc(name) + '</a>';
     }).join(', ');
+  }
+
+  function normalizeCast(meta) {
+    if (!meta) return [];
+    var raw = meta.cast ||
+      (meta.app_extras && meta.app_extras.cast) ||
+      (meta.credits && meta.credits.cast) || [];
+    if (!Array.isArray(raw)) raw = [raw];
+    return raw.map(function (entry) {
+      if (!entry) return null;
+      if (typeof entry === 'string') return { name: entry, character: '', photo: '' };
+      var photo = entry.photo || entry.profile_path || entry.profilePath ||
+        entry.image || entry.avatar || entry.picture || '';
+      if (photo && photo.charAt(0) === '/') {
+        photo = 'https://image.tmdb.org/t/p/w185' + photo;
+      }
+      return {
+        name: entry.name || entry.title || '',
+        character: entry.character || entry.role || '',
+        photo: photo
+      };
+    }).filter(function (c) { return c && c.name; });
+  }
+
+  function castRowHTML(cast) {
+    if (!cast.length) return '';
+    return '<h3 class="cast-title">Pemeran</h3><div class="cast-row">' +
+      cast.slice(0, 20).map(function (person) {
+        var initials = person.name.split(/\s+/).slice(0, 2)
+          .map(function (w) { return w.charAt(0); }).join('').toUpperCase();
+        return '<a class="cast-card" href="#/search/' +
+          encodeURIComponent(person.name) + '">' +
+          '<span class="cast-photo">' +
+          '<span class="cast-initials" aria-hidden="true">' + esc(initials) + '</span>' +
+          (person.photo
+            ? '<img src="' + esc(person.photo) + '" alt="Foto ' + esc(person.name) +
+              '" loading="lazy" onerror="this.remove()">'
+            : '') +
+          '</span>' +
+          '<span class="cast-name">' + esc(person.name) + '</span>' +
+          (person.character
+            ? '<span class="cast-character">' + esc(person.character) + '</span>'
+            : '') +
+          '</a>';
+      }).join('') + '</div>';
   }
 
   function episodeObject(video) {
@@ -2869,10 +2911,26 @@
     }
 
     var meta = null;
-    for (var i = 0; i < providers.length && !meta; i++) {
+    var mergedCast = [];
+    for (var i = 0; i < providers.length; i++) {
       try {
         var data = await fetchJSON(baseOf(providers[i].manifestUrl) + '/meta/' + type + '/' + id + '.json');
-        if (data && data.meta) meta = data.meta;
+        if (data && data.meta) {
+          if (!meta) meta = data.meta;
+          normalizeCast(data.meta).forEach(function (person) {
+            var existing = mergedCast.filter(function (c) {
+              return c.name.toLowerCase() === person.name.toLowerCase();
+            })[0];
+            if (!existing) mergedCast.push(person);
+            else {
+              if (!existing.photo && person.photo) existing.photo = person.photo;
+              if (!existing.character && person.character) {
+                existing.character = person.character;
+              }
+            }
+          });
+          if (mergedCast.some(function (c) { return c.photo; })) break;
+        }
       } catch (e) { /* coba provider berikutnya */ }
     }
     if (seq !== renderSeq) return;
@@ -2886,7 +2944,7 @@
     }
 
     var genres = meta.genres || meta.genre || [];
-    var cast = meta.cast || [];
+    var cast = mergedCast.length ? mergedCast : normalizeCast(meta);
     var director = meta.director || [];
     var year = meta.releaseInfo || meta.year || '';
     var snapshot = metaSnapshot(meta, type);
@@ -2927,7 +2985,7 @@
 
     var aboutHTML = '';
     var hasDirector = Array.isArray(director) ? director.length : !!director;
-    var hasCast = Array.isArray(cast) ? cast.length : !!cast;
+    var hasCast = cast.length > 0;
     if (meta.description || hasDirector || hasCast) {
       var longDesc = meta.description && meta.description.length > 320;
       aboutHTML = '<section class="about-panel"><h2 class="section-title">Sinopsis</h2>' +
@@ -2939,7 +2997,7 @@
               : '')
           : '') +
         (hasDirector ? '<p class="detail-credits"><strong>Sutradara:</strong> ' + creditLinks(director) + '</p>' : '') +
-        (hasCast ? '<p class="detail-credits"><strong>Pemeran:</strong> ' + creditLinks(cast) + '</p>' : '') +
+        (hasCast ? castRowHTML(cast) : '') +
         '</section>';
     }
 
@@ -5380,7 +5438,107 @@
     });
   }
 
+
+  /* Kunci PIN 4 digit untuk pengaturan add-on (paritas Android).
+     PIN disimpan sebagai hash SHA-256 + salt di perangkat ini,
+     tidak pernah plaintext. */
+  var pinUnlocked = false;
+
+  function pinRecord() {
+    try { return JSON.parse(storageGet('joyplay.pin') || 'null'); }
+    catch (e) { return null; }
+  }
+
+  async function pinHash(pin, salt) {
+    var text = salt + ':' + pin;
+    if (window.crypto && crypto.subtle && crypto.subtle.digest) {
+      var buf = await crypto.subtle.digest(
+        'SHA-256', new TextEncoder().encode(text));
+      return Array.prototype.map.call(new Uint8Array(buf), function (b) {
+        return ('0' + b.toString(16)).slice(-2);
+      }).join('');
+    }
+    var h = 5381;
+    for (var i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) >>> 0;
+    return 'fallback-' + h.toString(16);
+  }
+
+  async function savePin(pin) {
+    var salt = Math.random().toString(36).slice(2) + Date.now().toString(36);
+    storageSet('joyplay.pin', JSON.stringify({
+      salt: salt, hash: await pinHash(pin, salt)
+    }));
+  }
+
+  async function checkPin(pin) {
+    var rec = pinRecord();
+    if (!rec) return false;
+    return (await pinHash(pin, rec.salt)) === rec.hash;
+  }
+
+  function pinFormHTML(mode) {
+    var create = mode === 'create';
+    return '<section class="pin-gate"><div class="pin-card">' +
+      '<h1 class="page-title">' + (create ? 'Buat PIN' : 'Masukkan PIN') + '</h1>' +
+      '<p class="page-sub">' + (create
+        ? 'Buat PIN 4 angka untuk mengunci pengaturan add-on. ' +
+          'Hanya yang tahu PIN ini yang bisa membuka dan mengubahnya.'
+        : 'Pengaturan add-on terkunci. Masukkan PIN 4 angka untuk membuka.') +
+      '</p>' +
+      '<form id="pin-form">' +
+      '<input class="text-input pin-input" id="pin-value" type="password" ' +
+      'inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" ' +
+      'placeholder="••••" aria-label="PIN 4 angka" required>' +
+      (create
+        ? '<input class="text-input pin-input" id="pin-confirm" type="password" ' +
+          'inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" ' +
+          'placeholder="Ulangi PIN" aria-label="Ulangi PIN" required>'
+        : '') +
+      '<p class="form-status" id="pin-status" role="status" aria-live="polite"></p>' +
+      '<button type="submit" class="btn btn-primary pin-submit">' +
+      (create ? 'Simpan PIN' : 'Buka') + '</button>' +
+      '</form></div></section>';
+  }
+
   async function viewAddons() {
+    if (pinUnlocked) { viewAddonsUnlocked(); return; }
+    ++renderSeq;
+    setActiveNav('addons');
+    var create = !pinRecord();
+    app.innerHTML = pinFormHTML(create ? 'create' : 'enter');
+    var form = document.getElementById('pin-form');
+    var status = document.getElementById('pin-status');
+    document.getElementById('pin-value').focus();
+    form.addEventListener('submit', async function (event) {
+      event.preventDefault();
+      var pin = document.getElementById('pin-value').value.trim();
+      status.className = 'form-status error';
+      if (!/^[0-9]{4}$/.test(pin)) {
+        status.textContent = 'PIN harus tepat 4 angka.';
+        return;
+      }
+      if (create) {
+        var confirmPin = document.getElementById('pin-confirm').value.trim();
+        if (pin !== confirmPin) {
+          status.textContent = 'PIN dan ulangannya tidak sama. Coba lagi.';
+          return;
+        }
+        await savePin(pin);
+        pinUnlocked = true;
+        toast('PIN dibuat. Pengaturan add-on sekarang terkunci PIN.');
+        viewAddonsUnlocked();
+      } else if (await checkPin(pin)) {
+        pinUnlocked = true;
+        viewAddonsUnlocked();
+      } else {
+        status.textContent = 'PIN salah. Coba lagi.';
+        document.getElementById('pin-value').value = '';
+        document.getElementById('pin-value').focus();
+      }
+    });
+  }
+
+  async function viewAddonsUnlocked() {
     var seq = ++renderSeq;
     setActiveNav('addons');
     app.innerHTML =
@@ -5390,6 +5548,17 @@
       'semuanya datang dari add-on yang kamu pasang di sini.</p>' +
       '<p id="sync-status" class="sync-status sync-' + syncStatus + '" role="status" aria-live="polite">' +
       esc(syncStatusText()) + '</p>' +
+      '<section class="addon-form-card"><h2>Kunci PIN</h2>' +
+      '<p>Pengaturan add-on terkunci PIN 4 angka.</p>' +
+      '<form class="addon-form" id="pin-change-form">' +
+      '<input class="text-input" id="pin-current" type="password" inputmode="numeric" ' +
+      'pattern="[0-9]{4}" maxlength="4" placeholder="PIN saat ini" aria-label="PIN saat ini" required>' +
+      '<input class="text-input" id="pin-new" type="password" inputmode="numeric" ' +
+      'pattern="[0-9]{4}" maxlength="4" placeholder="PIN baru" aria-label="PIN baru" required>' +
+      '<input class="text-input" id="pin-new-confirm" type="password" inputmode="numeric" ' +
+      'pattern="[0-9]{4}" maxlength="4" placeholder="Ulangi PIN baru" aria-label="Ulangi PIN baru" required>' +
+      '<button type="submit" class="btn">Ganti PIN</button></form>' +
+      '<p class="form-status" id="pin-change-status" role="status" aria-live="polite"></p></section>' +
       '<section class="addon-form-card">' +
       '<h2>Pasang add-on</h2>' +
       '<p>Tempel URL manifest add-on Stremio, biasanya berakhiran <code>/manifest.json</code>. ' +
@@ -5411,6 +5580,8 @@
       '</div></div>' +
       '<div class="addon-list" id="addon-list"></div>' +
       '<section class="addon-form-card"><h2>Jelajahi Katalog Add-on</h2>' +
+      '<input class="text-input addon-catalog-search" id="addon-catalog-search" ' +
+      'type="search" placeholder="Cari add-on…" aria-label="Cari add-on di katalog" autocomplete="off">' +
       '<div class="search-history">' +
       '<button type="button" class="search-filter-chip active" data-addon-cat="official">Resmi</button>' +
       '<button type="button" class="search-filter-chip" data-addon-cat="community">Komunitas</button>' +
@@ -5431,16 +5602,20 @@
     if (seq !== renderSeq) return;
     renderAddonList();
 
-    async function loadAddonCatalog(catId) {
+    var addonCatalogEntries = [];
+    var addonCatalogId = 'official';
+    function renderAddonCatalog() {
       var box = document.getElementById('addon-catalog');
       if (!box) return;
-      box.innerHTML = '<p class="inline-note">Memuat katalog\u2026</p>';
-      try {
-        var data = await fetchJSON(
-          'https://v3-cinemeta.strem.io/addon_catalog/all/' + catId + '.json');
-        if (seq !== renderSeq) return;
-        var entries = (data && data.addons) || [];
-        box.innerHTML = entries.length ? entries.map(function (entry) {
+      var query = ((document.getElementById('addon-catalog-search') || {}).value || '')
+        .trim().toLowerCase();
+      var entries = addonCatalogEntries.filter(function (entry) {
+        if (!query) return true;
+        var m = entry.manifest || {};
+        return ((m.name || '') + ' ' + (m.description || ''))
+          .toLowerCase().indexOf(query) !== -1;
+      });
+      box.innerHTML = entries.length ? entries.map(function (entry) {
           var m = entry.manifest || {};
           var installed = addons.some(function (a) {
             return a.manifestUrl === entry.transportUrl;
@@ -5452,21 +5627,37 @@
             '" data-install-catalog="' + esc(entry.transportUrl) + '"' +
             (installed ? ' disabled' : '') + '>' +
             (installed ? 'Terpasang' : 'Pasang') + '</button></div>';
-        }).join('') : '<p class="inline-note">Katalog kosong.</p>';
-        box.querySelectorAll('[data-install-catalog]').forEach(function (btn) {
-          btn.addEventListener('click', async function () {
-            btn.disabled = true;
-            btn.textContent = 'Memasang\u2026';
-            var result = await installAddonFromUrl(
-              btn.getAttribute('data-install-catalog'));
-            toast(result.message);
-            renderAddonList();
-            loadAddonCatalog(catId);
-          });
+        }).join('') : '<p class="inline-note">Tidak ditemukan.</p>';
+      box.querySelectorAll('[data-install-catalog]').forEach(function (btn) {
+        btn.addEventListener('click', async function () {
+          btn.disabled = true;
+          btn.textContent = 'Memasang\u2026';
+          var result = await installAddonFromUrl(
+            btn.getAttribute('data-install-catalog'));
+          toast(result.message);
+          renderAddonList();
+          renderAddonCatalog();
         });
+      });
+    }
+    async function loadAddonCatalog(catId) {
+      addonCatalogId = catId;
+      var box = document.getElementById('addon-catalog');
+      if (!box) return;
+      box.innerHTML = '<p class="inline-note">Memuat katalog\u2026</p>';
+      try {
+        var data = await fetchJSON(
+          'https://v3-cinemeta.strem.io/addon_catalog/all/' + catId + '.json');
+        if (seq !== renderSeq) return;
+        addonCatalogEntries = (data && data.addons) || [];
+        renderAddonCatalog();
       } catch (e) {
         box.innerHTML = '<p class="inline-error">Katalog add-on tidak bisa dimuat.</p>';
       }
+    }
+    var addonCatalogSearch = document.getElementById('addon-catalog-search');
+    if (addonCatalogSearch) {
+      addonCatalogSearch.addEventListener('input', renderAddonCatalog);
     }
     app.querySelectorAll('[data-addon-cat]').forEach(function (chip) {
       chip.addEventListener('click', function () {
@@ -5477,6 +5668,24 @@
       });
     });
     loadAddonCatalog('official');
+
+    var pinChangeForm = document.getElementById('pin-change-form');
+    if (pinChangeForm) pinChangeForm.addEventListener('submit', async function (event) {
+      event.preventDefault();
+      var st = document.getElementById('pin-change-status');
+      var cur = document.getElementById('pin-current').value.trim();
+      var next = document.getElementById('pin-new').value.trim();
+      var nextConfirm = document.getElementById('pin-new-confirm').value.trim();
+      st.className = 'form-status error';
+      if (!(await checkPin(cur))) { st.textContent = 'PIN saat ini salah.'; return; }
+      if (!/^[0-9]{4}$/.test(next)) { st.textContent = 'PIN baru harus tepat 4 angka.'; return; }
+      if (next !== nextConfirm) { st.textContent = 'PIN baru dan ulangannya tidak sama.'; return; }
+      await savePin(next);
+      pinChangeForm.reset();
+      st.className = 'form-status ok';
+      st.textContent = 'PIN berhasil diganti.';
+      toast('PIN berhasil diganti.');
+    });
 
     var form = document.getElementById('addon-form');
     var input = document.getElementById('addon-url');
@@ -5738,10 +5947,6 @@
       '<option value="same"' + (cfg.nextServerMode !== 'best' ? ' selected' : '') + '>Server sama dulu</option>' +
       '<option value="best"' + (cfg.nextServerMode === 'best' ? ' selected' : '') + '>Server terbaik</option>' +
       '</select></div>' +
-      '<div class="setting-row"><span class="setting-text">' +
-      '<span class="setting-label">Baris katalog tersembunyi</span>' +
-      '<span class="setting-desc">' + ((cfg.hiddenRows || []).length) + ' baris disembunyikan dari Beranda.</span></span>' +
-      '<button type="button" class="btn" id="set-restore-rows">Tampilkan lagi</button></div>' +
       '</section>' +
 
       '<section class="settings-card"><h2 class="section-title">Player · Kontrol</h2>' +
@@ -5960,6 +6165,7 @@
     window.scrollTo(0, 0);
     document.body.classList.toggle('player-mode', page === 'player');
     if (page !== 'player') document.body.classList.remove('player-locked');
+    if (page !== 'addons') pinUnlocked = false;
     if (page === 'addons') {
       viewAddons();
     } else if (page === 'library') {
