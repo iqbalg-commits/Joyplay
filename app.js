@@ -422,6 +422,11 @@
     audioOnlyPreferred: false,
     autoplayNext: true,
     autoplayPopupSeconds: 10,
+    skipMode: 'button',
+    creditPrompt: true,
+    nextServerMode: 'same',
+    hiddenRows: [],
+    searchHistory: [],
     seekSeconds: 10,
     seekShiftSeconds: 3
   };
@@ -1442,6 +1447,8 @@
     return '<section class="catalog-section" data-catalog-index="' + index + '">' +
       '<div class="catalog-head">' +
       '<h2 class="catalog-title">' + esc(title) + '</h2>' +
+      '<button type="button" class="catalog-hide" data-hide-row="' +
+      esc(catalogKeyOf(entry)) + '">Sembunyikan</button>' +
       '<a class="see-all" href="#/discover" data-see-all="' + esc(catalogKeyOf(entry)) +
       '" data-see-all-type="' + esc(cat.type) + '" aria-label="Lihat semua ' + esc(title) +
       '" title="Lihat semua">' +
@@ -1483,6 +1490,39 @@
     return null;
   }
 
+  /* Meta lengkap hero: gabung field dari semua add-on meta aktif
+     (cert/status/bahasa sering hanya ada di satu add-on), cache di
+     perangkat supaya tampil utuh sejak awal, tanpa teks memanjang
+     di tengah. */
+  async function fetchMetaMerged(type, id) {
+    var cacheKey = 'joyplay.heroMeta.' + type + '.' + id;
+    try {
+      var cached = storageGet(cacheKey);
+      if (cached) return JSON.parse(cached);
+    } catch (e) { /* abaikan */ }
+    await ensureManifests();
+    var providers = addons.filter(function (a) { return supports(a, 'meta', type, id); });
+    var merged = null;
+    var results = await Promise.all(providers.map(function (addon) {
+      return fetchJSON(baseOf(addon.manifestUrl) + '/meta/' + type + '/' + id + '.json')
+        .then(function (d) { return d && d.meta; }).catch(function () { return null; });
+    }));
+    results.forEach(function (meta) {
+      if (!meta) return;
+      if (!merged) { merged = Object.assign({}, meta); return; }
+      Object.keys(meta).forEach(function (k) {
+        if ((merged[k] == null || merged[k] === '' ||
+            (Array.isArray(merged[k]) && !merged[k].length)) && meta[k] != null) {
+          merged[k] = meta[k];
+        }
+      });
+    });
+    if (merged) {
+      try { storageSet(cacheKey, JSON.stringify(merged)); } catch (e) { /* abaikan */ }
+    }
+    return merged;
+  }
+
   function episodeLabel(season, episode) {
     if (season == null && episode == null) return '';
     return 'S' + (season == null ? '?' : season) + ' E' + (episode == null ? '?' : episode);
@@ -1490,50 +1530,92 @@
 
   // Ambil stream segar untuk satu video lalu buka player.
   // opts: {type, videoId, title, meta, episode, resumeAt, preferAddonUrl, backHash}
+  function streamKindTokens(stream) {
+    var text = streamText(stream || {}).toLowerCase()
+      .replace(/4khdhub/g, 'hdhub');
+    function pick(re) { var m = re.exec(text); return m ? m[1] : ''; }
+    return {
+      quality: pick(/\b(2160p|1440p|1080p|720p|480p|360p)\b/),
+      codec: pick(/\b(x265|h\.?265|hevc|x264|h\.?264|av1)\b/),
+      audio: streamAudioCodec(text),
+      provider: pick(/\[(fsl|pixeldrain|gdrive|drive|mega|hubcloud|gofile)\]/) ||
+        pick(/\b(fsl|pixeldrain|hubcloud|gofile)\b/),
+      release: pick(/\b(bluray|web-?dl|webrip|hdrip|remux)\b/),
+      binge: (stream && stream.behaviorHints && stream.behaviorHints.bingeGroup) || ''
+    };
+  }
+
+  function sameKindScore(prev, stream, addonUrl, preferAddonUrl) {
+    var a = streamKindTokens(prev);
+    var b = streamKindTokens(stream);
+    var score = 0;
+    if (preferAddonUrl && addonUrl === preferAddonUrl) score += 40;
+    if (a.binge && a.binge === b.binge) score += 30;
+    if (a.provider && a.provider === b.provider) score += 25;
+    if (a.quality && a.quality === b.quality) score += 20;
+    if (a.codec && a.codec === b.codec) score += 10;
+    if (a.audio && a.audio === b.audio) score += 8;
+    if (a.release && a.release === b.release) score += 6;
+    var text = streamText(stream).toLowerCase();
+    if (/dts-hd|truehd|remux/.test(text) &&
+        !/dts-hd|truehd|remux/.test(streamText(prev || {}).toLowerCase())) score -= 25;
+    return score;
+  }
+
   async function startPlayback(opts) {
     await ensureManifests();
     var providers = addons.filter(function (a) {
       return supports(a, 'stream', opts.type, opts.videoId);
     });
-    if (opts.preferAddonUrl) {
-      providers.sort(function (a, b) {
-        var av = a.manifestUrl === opts.preferAddonUrl ? 0 : 1;
-        var bv = b.manifestUrl === opts.preferAddonUrl ? 0 : 1;
-        return av - bv;
-      });
-    }
-    for (var i = 0; i < providers.length; i++) {
-      try {
-        var data = await fetchJSON(
-          baseOf(providers[i].manifestUrl) + '/stream/' + opts.type + '/' + opts.videoId + '.json'
-        );
-        var streams = ((data && data.streams) || []).filter(function (s) { return s && s.url; });
-        if (streams.length) {
-          playerState = {
-            stream: streams[0],
-            type: opts.type,
-            videoId: opts.videoId,
-            contextTitle: opts.title,
-            meta: opts.meta || null,
-            episode: opts.episode || null,
-            resumeAt: opts.resumeAt || 0,
-            addonUrl: providers[i].manifestUrl,
-            backHash: opts.backHash || location.hash
-          };
-          if (location.hash === '#/player') {
-            if (cleanupView) {
-              try { cleanupView(); } catch (e) { /* abaikan */ }
-              cleanupView = null;
-            }
-            viewPlayer();
-          } else {
-            location.hash = '#/player';
-          }
-          return true;
+    var results = await Promise.all(providers.map(function (addon) {
+      return fetchJSON(baseOf(addon.manifestUrl) + '/stream/' + opts.type +
+        '/' + opts.videoId + '.json')
+        .then(function (data) {
+          return { addon: addon, streams: ((data && data.streams) || [])
+            .filter(function (st) { return st && st.url; }) };
+        }).catch(function () { return { addon: addon, streams: [] }; });
+    }));
+    var candidates = [];
+    results.forEach(function (r) {
+      r.streams.forEach(function (stream) {
+        var cls = classifyStream(stream);
+        var score = streamRankScore(stream, cls);
+        if (settings().nextServerMode !== 'best' && opts.prevStream) {
+          score += sameKindScore(opts.prevStream, stream,
+            r.addon.manifestUrl, opts.preferAddonUrl);
+        } else if (opts.preferAddonUrl &&
+            r.addon.manifestUrl === opts.preferAddonUrl) {
+          score += 15;
         }
-      } catch (e) { /* coba provider berikutnya */ }
+        candidates.push({ stream: stream, addon: r.addon, score: score });
+      });
+    });
+    if (!candidates.length) return false;
+    candidates.sort(function (a, b) { return b.score - a.score; });
+    var chosen = candidates[0];
+    playerState = {
+      stream: chosen.stream,
+      type: opts.type,
+      videoId: opts.videoId,
+      contextTitle: opts.title,
+      meta: opts.meta || null,
+      episode: opts.episode || null,
+      resumeAt: opts.resumeAt || 0,
+      addonUrl: chosen.addon.manifestUrl,
+      fromServerPicker: !!opts.fromServerPicker,
+      backHash: opts.backHash || location.hash
+    };
+    if (opts.onChosen) opts.onChosen(chosen);
+    if (location.hash === '#/player') {
+      if (cleanupView) {
+        try { cleanupView(); } catch (e) { /* abaikan */ }
+        cleanupView = null;
+      }
+      viewPlayer();
+    } else {
+      location.hash = '#/player';
     }
-    return false;
+    return true;
   }
 
   async function resumeProgress(progress) {
@@ -2026,12 +2108,39 @@
 
       renderBlend();
       scheduleAuto(8000);
+
+      /* Overscroll di puncak: seluruh hero (poster, judul, meta,
+         tombol, dots) ikut membesar seperti Android/Nuvio. */
+      var pullStartY = null;
+      el.addEventListener('touchstart', function (event) {
+        pullStartY = window.scrollY <= 0 ? event.touches[0].clientY : null;
+      }, { passive: true });
+      el.addEventListener('touchmove', function (event) {
+        if (pullStartY == null) return;
+        var dy = event.touches[0].clientY - pullStartY;
+        if (dy > 0 && window.scrollY <= 0) {
+          var scale = 1 + Math.min(dy, 220) / 220 * 0.14;
+          el.style.transform = 'scale(' + scale.toFixed(3) + ')';
+        }
+      }, { passive: true });
+      ['touchend', 'touchcancel'].forEach(function (name) {
+        el.addEventListener(name, function () {
+          pullStartY = null;
+          el.style.transition = 'transform .45s cubic-bezier(.22,1,.36,1)';
+          el.style.transform = '';
+          setTimeout(function () { el.style.transition = ''; }, 480);
+        }, { passive: true });
+      });
     }
 
     await ensureManifests();
     if (seq !== renderSeq) return;
 
-    var cats = catalogList().filter(function (entry) { return !catalogNeedsExtra(entry.catalog); });
+    var hiddenRows = settings().hiddenRows || [];
+    var cats = catalogList().filter(function (entry) {
+      return !catalogNeedsExtra(entry.catalog) &&
+        hiddenRows.indexOf(catalogKeyOf(entry)) === -1;
+    });
     var container = document.getElementById('catalogs');
     if (!container) return;
 
@@ -2045,6 +2154,15 @@
     }
 
     container.innerHTML = cats.map(catalogSectionHTML).join('');
+    container.querySelectorAll('[data-hide-row]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var cfg = settings();
+        cfg.hiddenRows = (cfg.hiddenRows || []).concat([btn.getAttribute('data-hide-row')]);
+        updateSettings({ hiddenRows: cfg.hiddenRows });
+        toast('Baris disembunyikan. Tampilkan lagi di Pengaturan.');
+        route();
+      });
+    });
     container.querySelectorAll('[data-see-all]').forEach(function (link) {
       link.addEventListener('click', function (event) {
         discoverState.type = link.getAttribute('data-see-all-type') || 'movie';
@@ -2080,7 +2198,24 @@
         if (seq !== renderSeq) return;
         if (showSpotlight && !spotlightBuilt && data && data.metas && data.metas.length) {
           spotlightBuilt = true;
-          buildSpotlight(data.metas);
+          var heroMetas = data.metas.filter(function (m) {
+            return m && m.background && m.id;
+          }).slice(0, 5);
+          Promise.race([
+            Promise.all(heroMetas.map(function (m) {
+              return fetchMetaMerged(m.type || entry.catalog.type, m.id)
+                .then(function (full) {
+                  return full ? Object.assign({}, m, full, {
+                    background: m.background, logo: (full && full.logo) || m.logo
+                  }) : m;
+                }).catch(function () { return m; });
+            })),
+            new Promise(function (resolve) {
+              setTimeout(function () { resolve(heroMetas); }, 1800);
+            })
+          ]).then(function (enriched) {
+            if (seq === renderSeq) buildSpotlight(enriched);
+          });
         }
         catalogSettled(fillCatalogSection(sectionEl, entry, data && data.metas));
       }).catch(function () {
@@ -2115,6 +2250,22 @@
       '<button type="submit" class="page-search-submit">Cari</button>' +
       '</form>' +
       '<p class="search-hero-hint">Bisa juga tempel tautan manifest add-on atau tautan video langsung.</p>' +
+      ((settings().searchHistory || []).length && !query.trim()
+        ? '<div class="search-history">' +
+          (settings().searchHistory || []).map(function (h) {
+            return '<button type="button" class="search-history-chip" data-history="' +
+              esc(h) + '">' + esc(h) + '</button>';
+          }).join('') +
+          '<button type="button" class="search-history-chip" id="search-history-clear">Hapus riwayat</button></div>'
+        : '') +
+      (query.trim()
+        ? '<div class="search-history" role="tablist" aria-label="Filter hasil">' +
+          [['all', 'Semua'], ['movie', 'Film'], ['series', 'Serial']].map(function (pair) {
+            return '<button type="button" class="search-filter-chip' +
+              ((window.__joySearchFilter || 'all') === pair[0] ? ' active' : '') +
+              '" data-search-filter="' + pair[0] + '">' + pair[1] + '</button>';
+          }).join('') + '</div>'
+        : '') +
       '</section>' +
       (query.trim()
         ? '<h2 class="section-title search-results-title">Hasil untuk “' + esc(query) + '”</h2>' +
@@ -2132,6 +2283,30 @@
       if (location.hash === target) route();
       else location.hash = target;
     });
+
+    app.querySelectorAll('[data-history]').forEach(function (chip) {
+      chip.addEventListener('click', function () {
+        location.hash = '#/search/' +
+          encodeURIComponent(chip.getAttribute('data-history'));
+      });
+    });
+    var clearHist = document.getElementById('search-history-clear');
+    if (clearHist) clearHist.addEventListener('click', function () {
+      updateSettings({ searchHistory: [] });
+      route();
+    });
+    app.querySelectorAll('[data-search-filter]').forEach(function (chip) {
+      chip.addEventListener('click', function () {
+        window.__joySearchFilter = chip.getAttribute('data-search-filter');
+        route();
+      });
+    });
+    if (query.trim() && !/^https?:\/\//i.test(query.trim())) {
+      var hist = (settings().searchHistory || [])
+        .filter(function (h) { return h !== query.trim(); });
+      hist.unshift(query.trim());
+      updateSettings({ searchHistory: hist.slice(0, 10) });
+    }
 
     // Jelajah tetap tersedia di bawah pencarian, tanpa menunggu hasil cari.
     mountDiscover(seq);
@@ -2214,7 +2389,11 @@
     }));
     if (seq !== renderSeq) return;
 
-    var nonEmpty = results.filter(function (r) { return r.metas && r.metas.length; });
+    var typeFilter = window.__joySearchFilter || 'all';
+    var nonEmpty = results.filter(function (r) {
+      return r.metas && r.metas.length &&
+        (typeFilter === 'all' || r.entry.catalog.type === typeFilter);
+    });
     if (!nonEmpty.length) {
       container.innerHTML =
         '<div class="empty-state"><h2>Tidak ada hasil</h2>' +
@@ -2653,6 +2832,8 @@
       '<span class="switch" aria-hidden="true"></span></label>' +
       '<p class="server-filter-notice" id="server-filter-notice" hidden></p>' +
       '</div>' +
+      '<div id="source-chips" class="source-chips"></div>' +
+      '<p id="server-loading-note" class="server-loading-note" hidden></p>' +
       '<div id="streams" class="server-streams"></div>' +
       '</section>';
     document.getElementById('server-back').addEventListener('click', function () {
@@ -2996,6 +3177,11 @@
   // Render daftar server dari state tersimpan. Filter hanya menyembunyikan
   // stream yang terbukti tidak bisa diputar di browser ini; pengaman
   // daftar kosong menampilkan semuanya bila filter akan mengosongkan daftar.
+  function streamFingerprint(addonUrl, stream) {
+    return (addonUrl || '') + '|' + (stream.name || '') + '|' +
+      String(stream.description || stream.title || '').replace(/\s+/g, ' ').trim();
+  }
+
   function renderStreamGroups() {
     var container = document.getElementById('streams');
     var picker = serverPickerState;
@@ -3045,6 +3231,39 @@
     });
     if (topItem) topItem.cls.recommended = true;
 
+    var chipsEl = document.getElementById('source-chips');
+    if (chipsEl) {
+      var loadingCount = groups.filter(function (g) { return g && g.loading; }).length;
+      var noteEl = document.getElementById('server-loading-note');
+      if (noteEl) {
+        noteEl.hidden = loadingCount === 0;
+        noteEl.textContent = loadingCount
+          ? 'Masih mencari dari ' + loadingCount + ' sumber\u2026' : '';
+      }
+      chipsEl.innerHTML =
+        '<button type="button" class="source-chip' +
+        (!picker.sourceFilter ? ' active' : '') + '" data-source-chip="">Semua ' +
+        '<span class="chip-count">' + total + '</span></button>' +
+        groups.filter(Boolean).map(function (g) {
+          var count = (g.streams || []).length;
+          return '<button type="button" class="source-chip' +
+            (picker.sourceFilter === g.addonUrl ? ' active' : '') +
+            '" data-source-chip="' + esc(g.addonUrl) + '">' + esc(g.name) +
+            ' <span class="chip-count">' + (g.loading ? '\u2026' : count) +
+            '</span></button>';
+        }).join('');
+      chipsEl.querySelectorAll('[data-source-chip]').forEach(function (chip) {
+        chip.addEventListener('click', function () {
+          picker.sourceFilter = chip.getAttribute('data-source-chip') || null;
+          renderStreamGroups();
+        });
+      });
+    }
+    if (picker.sourceFilter) {
+      classified = classified.filter(function (entry) {
+        return entry && entry.group.addonUrl === picker.sourceFilter;
+      });
+    }
     var guard = filterOn && allLoaded && total > 0 && visible === 0;
     var effectiveFilter = filterOn && !guard;
     updateServerFilterBar(filterOn, hidden, guard, allLoaded && total === 0);
@@ -3094,11 +3313,16 @@
     container.innerHTML = html || '<p class="inline-note">Memuat stream…</p>';
     bindStreamButtons(container);
 
-    if (picker.restoreLastStream && allLoaded) {
-      picker.restoreLastStream = false;
-      requestAnimationFrame(function () {
-        window.scrollTo(0, picker.scrollY || 0);
-      });
+    if (picker.restoreLastStream) {
+      var lastEl = container.querySelector('.stream-item.last-selected');
+      if (lastEl) {
+        picker.restoreLastStream = false;
+        requestAnimationFrame(function () {
+          lastEl.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        });
+      } else if (allLoaded) {
+        picker.restoreLastStream = false;
+      }
     }
   }
 
@@ -3165,8 +3389,11 @@
       var multiAudio = /dual[ -]?audio|multi[ -]?audio|multi[ -]?language/i.test(fullText);
       var hindiMention = /hindi/i.test(fullText);
       var isLast = !!(serverPickerState && serverPickerState.lastStream &&
-        serverPickerState.lastStream.addonUrl === (addonUrl || '') &&
-        serverPickerState.lastStream.url === stream.url);
+        (serverPickerState.lastStream.fingerprint
+          ? serverPickerState.lastStream.fingerprint ===
+            streamFingerprint(addonUrl, stream)
+          : serverPickerState.lastStream.addonUrl === (addonUrl || '') &&
+            serverPickerState.lastStream.url === stream.url));
       return '<button type="button" class="stream-item' + (isLast ? ' last-selected' : '') +
         (cls.category === 'unplayable' ? ' unplayable' : '') +
         '" data-stream-key="' + key + '">' +
@@ -3190,7 +3417,7 @@
           ? '<span class="stream-note stream-audio-warn">Multi-audio: di browser trek audionya tidak bisa diganti, ' +
             'yang bunyi trek bawaan file' + (hindiMention ? ' (sering Hindi)' : '') + '.</span>'
           : '') +
-        (isLast ? '<span class="stream-last-badge">Terakhir dipilih</span>' : '') +
+        (isLast ? '<span class="stream-last-badge">Terakhir dipakai</span>' : '') +
         '</span></button>';
     }
     if (stream.externalUrl) {
@@ -3220,7 +3447,8 @@
           serverPickerState.lastStream = {
             addonUrl: entry.addonUrl || '',
             url: entry.stream.url,
-            name: entry.stream.name || ''
+            name: entry.stream.name || '',
+            fingerprint: streamFingerprint(entry.addonUrl, entry.stream)
           };
           serverPickerState.restoreLastStream = true;
           serverPickerState.scrollY = window.scrollY || 0;
@@ -3271,7 +3499,26 @@
     return LANG_NAMES[code] || code.toUpperCase();
   }
 
-  function srtToVtt(text, linePercent) {
+  function shiftSubtitleTimes(text, offsetSec) {
+    if (!offsetSec) return text;
+    function fmt(total) {
+      total = Math.max(0, total);
+      var h = Math.floor(total / 3600), m = Math.floor(total % 3600 / 60);
+      var sec = total % 60;
+      function p(n, l) { return String(n).padStart(l || 2, '0'); }
+      return p(h) + ':' + p(m) + ':' + p(Math.floor(sec)) + '.' +
+        p(Math.round((sec % 1) * 1000), 3);
+    }
+    return String(text).replace(
+      /(\d{1,2}):(\d{2}):(\d{2})[,.](\d{3})/g,
+      function (m, h, mi, sec, ms) {
+        return fmt(Number(h) * 3600 + Number(mi) * 60 + Number(sec) +
+          Number(ms) / 1000 + offsetSec);
+      });
+  }
+
+  function srtToVtt(text, linePercent, offsetSec) {
+    text = shiftSubtitleTimes(text, offsetSec || 0);
     var t = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
     var out;
     if (/^\s*WEBVTT/.test(t)) {
@@ -3423,13 +3670,14 @@
       '<h2>Video tidak bisa diputar</h2><p id="video-error-text"></p>' +
       '<button type="button" class="btn btn-primary" id="video-error-back">Pilih stream lain</button>' +
       '</div></div>' +
+      '<button type="button" class="skip-segment-btn" id="skip-segment" hidden>Lewati Intro &raquo;</button>' +
       '<div class="next-popup" id="next-popup" hidden>' +
       '<p class="next-popup-label">Episode berikutnya</p>' +
       '<p class="next-popup-title" id="next-popup-title"></p>' +
       '<p class="next-popup-count" id="next-popup-count"></p>' +
       '<div class="next-popup-actions">' +
-      '<button type="button" class="btn" id="next-cancel">Batal</button>' +
-      '<button type="button" class="btn btn-primary" id="next-play-now">Putar Sekarang</button>' +
+      '<button type="button" class="btn" id="next-cancel">Tonton Credit</button>' +
+      '<button type="button" class="btn btn-primary" id="next-play-now">&#9654; Episode</button>' +
       '</div></div>' +
       '<div class="tap-seek" id="tap-seek">' +
       '<button type="button" class="tap-seek-btn" id="btn-back10" aria-label="Mundur 10 detik"><span>&lt;&lt; 10s</span></button>' +
@@ -3465,6 +3713,11 @@
       '</button>' +
       '<span class="controls-spacer"></span>' +
       '<span class="time-label" id="time-label">0:00 / 0:00</span>' +
+      (nextVideo
+        ? '<button type="button" id="btn-next-ep" aria-label="Episode berikutnya">' +
+          '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5v14l9-7zM17 5h2.5v14H17z"/></svg>' +
+          'Next Ep.</button>'
+        : '') +
       '</div>' +
       '<div class="audio-assist-panel" id="audio-assist-panel" hidden>' +
       '<div class="subtitle-panel-head">' +
@@ -3489,6 +3742,12 @@
       esc(clampSubtitleSize(cfg.subtitleSize)) + '" aria-label="Ukuran subtitle">' +
       '<label for="subtitle-position">Posisi atas-bawah <span id="subtitle-position-value">' + esc(cfg.subtitlePosition) + '%</span></label>' +
       '<input type="range" id="subtitle-position" min="0" max="40" step="1" value="' + esc(cfg.subtitlePosition) + '" aria-label="Posisi subtitle">' +
+      '<label>Sinkron subtitle</label>' +
+      '<div class="subtitle-sync-row">' +
+      '<button type="button" id="sub-sync-minus" aria-label="Subtitle lebih awal">-</button>' +
+      '<input type="range" id="sub-sync" min="-10" max="10" step="0.1" value="0" aria-label="Sinkron subtitle">' +
+      '<button type="button" id="sub-sync-plus" aria-label="Subtitle lebih lambat">+</button>' +
+      '<span class="subtitle-sync-value" id="sub-sync-value">0.0d</span></div>' +
       '<button type="button" class="btn btn-primary subtitle-done" id="subtitle-done">Selesai</button>' +
       '</div>' +
       '<button type="button" class="panel-close subtitle-panel-close" id="subtitle-close" aria-label="Tutup panel subtitle">' +
@@ -4367,9 +4626,37 @@
       saveCurrentProgress(true);
       var label = episodeLabel(nextVideo.season, nextVideo.episode) +
         (nextVideo.title || nextVideo.name ? ' · ' + (nextVideo.title || nextVideo.name) : '');
+      var prevStream = playerState.stream;
+      var prevAddonUrl = playerState.addonUrl || '';
       var ok = await startPlayback({
         type: playerState.type,
         videoId: nextVideo.id,
+        prevStream: prevStream,
+        fromServerPicker: !!playerState.fromServerPicker,
+        onChosen: function (chosen) {
+          if (serverPickerState && playerState.meta) {
+            serverPickerState.videoId = nextVideo.id;
+            serverPickerState.episode = {
+              id: nextVideo.id, season: nextVideo.season,
+              episode: nextVideo.episode,
+              title: nextVideo.title || nextVideo.name || ''
+            };
+            serverPickerState.subheading =
+              episodeLabel(nextVideo.season, nextVideo.episode) +
+              (nextVideo.title ? ' \u00b7 ' + nextVideo.title : '');
+            serverPickerState.title = playerState.meta.name + ' \u2014 ' +
+              serverPickerState.subheading;
+            serverPickerState.streamCache = null;
+            serverPickerState.resumeAt = 0;
+            serverPickerState.lastStream = {
+              addonUrl: chosen.addon.manifestUrl,
+              url: chosen.stream.url,
+              name: chosen.stream.name || '',
+              fingerprint: streamFingerprint(chosen.addon.manifestUrl, chosen.stream)
+            };
+            serverPickerState.restoreLastStream = true;
+          }
+        },
         title: (playerState.meta ? playerState.meta.name : '') + ' — ' + label,
         meta: playerState.meta,
         episode: {
@@ -4377,13 +4664,14 @@
           title: nextVideo.title || nextVideo.name || ''
         },
         resumeAt: 0,
-        preferAddonUrl: playerState.addonUrl || '',
+        preferAddonUrl: prevAddonUrl,
         backHash: backHash
       });
       if (!ok) toast('Stream episode berikutnya tidak ditemukan.');
     }
 
-    var nextBtn = document.getElementById('btn-next');
+    var nextBtn = document.getElementById('btn-next-ep') ||
+      document.getElementById('btn-next');
     if (nextBtn) nextBtn.addEventListener('click', playNextEpisode);
 
     var nextPopup = document.getElementById('next-popup');
@@ -4393,9 +4681,67 @@
         (nextVideo.title || nextVideo.name ? ' · ' + (nextVideo.title || nextVideo.name) : '');
       document.getElementById('next-cancel').addEventListener('click', function () {
         autoplayCancelled = true;
+        creditDismissed = true;
         nextPopup.hidden = true;
       });
       document.getElementById('next-play-now').addEventListener('click', playNextEpisode);
+    }
+
+    /* Segmen intro/rekap/credit: IntroDB (IMDb), AniSkip (mal:). */
+    var skipSegments = [];
+    var creditSegment = null;
+    var creditDismissed = false;
+    var creditShownAt = 0;
+    var skipBtn = document.getElementById('skip-segment');
+    (function loadSegments() {
+      var metaId = playerState.meta && playerState.meta.id;
+      var ep = playerState.episode;
+      var url = null;
+      if (metaId && /^tt\d+/.test(metaId)) {
+        url = 'https://api.introdb.app/segments?imdb_id=' +
+          encodeURIComponent(metaId) +
+          (ep && ep.season != null ? '&season=' + ep.season + '&episode=' + ep.episode : '');
+      } else if (metaId && /^mal:/.test(metaId) && ep) {
+        url = 'https://api.aniskip.com/v2/skip-times/' +
+          encodeURIComponent(metaId.slice(4)) + '/' + (ep.episode || 1) +
+          '?types[]=op&types[]=ed&types[]=recap&episodeLength=0';
+      }
+      if (!url) return;
+      fetch(url).then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (data) {
+          if (!data || seq !== renderSeq) return;
+          var list = Array.isArray(data) ? data : (data.segments || data.results || []);
+          list.forEach(function (seg) {
+            var iv = seg.interval || seg;
+            var start = Number(seg.start_time != null ? seg.start_time :
+              (iv.startTime != null ? iv.startTime : seg.start));
+            var end = Number(seg.end_time != null ? seg.end_time :
+              (iv.endTime != null ? iv.endTime : seg.end));
+            if (!isFinite(start) || !isFinite(end) || end <= start) return;
+            var kind = String(seg.segment_type || seg.skipType || seg.type || '')
+              .toLowerCase();
+            if (/outro|credit|ed/.test(kind)) {
+              creditSegment = { start: start, end: end };
+            } else {
+              skipSegments.push({
+                start: start, end: end,
+                label: /recap/.test(kind) ? 'Lewati Rekap \u00bb' : 'Lewati Intro \u00bb'
+              });
+            }
+          });
+        }).catch(function () { /* tanpa data segmen */ });
+    })();
+    if (skipBtn) {
+      skipBtn.addEventListener('click', function () {
+        var t = video.currentTime || 0;
+        var seg = skipSegments.filter(function (x) {
+          return t >= x.start - 0.5 && t < x.end;
+        })[0];
+        if (seg) { video.currentTime = seg.end; skipBtn.hidden = true; }
+        else if (playerState.type === 'series' && t < 300) {
+          video.currentTime = t + 85; skipBtn.hidden = true;
+        }
+      });
     }
 
     video.addEventListener('loadedmetadata', function () {
@@ -4421,17 +4767,53 @@
       updateSeekUI();
       saveCurrentProgress(false);
       var currentCfg = settings();
-      if (nextVideo && currentCfg.autoplayNext && !autoplayCancelled &&
+      var nowT = video.currentTime || 0;
+      /* Tombol Lewati Intro/Rekap */
+      if (skipBtn && currentCfg.skipMode !== 'off') {
+        var activeSeg = skipSegments.filter(function (x) {
+          return nowT >= x.start - 0.5 && nowT < x.end - 0.3;
+        })[0];
+        if (activeSeg && currentCfg.skipMode === 'auto') {
+          video.currentTime = activeSeg.end;
+          skipBtn.hidden = true;
+        } else if (activeSeg) {
+          skipBtn.textContent = activeSeg.label;
+          skipBtn.hidden = false;
+        } else if (!skipSegments.length && playerState.type === 'series' &&
+            nowT > 5 && nowT < 300 && currentCfg.skipMode === 'button') {
+          skipBtn.textContent = 'Lewati Intro \u00bb';
+          skipBtn.hidden = false;
+        } else {
+          skipBtn.hidden = true;
+        }
+      } else if (skipBtn) {
+        skipBtn.hidden = true;
+      }
+      /* Bubble credit + episode berikutnya, countdown 10 detik
+         sejak bubble tampil, bekerja di setiap episode. */
+      if (nextVideo && currentCfg.creditPrompt !== false &&
+          !autoplayCancelled && !creditDismissed &&
           isFinite(video.duration) && video.duration > 0) {
-        var remaining = video.duration - video.currentTime;
-        var popupSeconds = Number(currentCfg.autoplayPopupSeconds) || 0;
-        if (remaining <= Math.max(popupSeconds, 0) && remaining > 0) {
+        var remaining = video.duration - nowT;
+        var inCredit = creditSegment
+          ? nowT >= creditSegment.start
+          : remaining <= 12;
+        if (inCredit && remaining > 0) {
           if (!nextPopupShown) {
             nextPopupShown = true;
+            creditShownAt = Date.now();
             nextPopup.hidden = false;
           }
+          var countdown = Math.max(0,
+            10 - Math.floor((Date.now() - creditShownAt) / 1000));
           document.getElementById('next-popup-count').textContent =
-            'Memutar dalam ' + Math.ceil(remaining) + ' detik…';
+            currentCfg.autoplayNext
+              ? 'Episode berikutnya dalam ' + countdown + ' detik\u2026'
+              : '';
+          if (currentCfg.autoplayNext && countdown <= 0) {
+            autoplayCancelled = true;
+            playNextEpisode();
+          }
         }
       }
     });
@@ -4615,7 +4997,9 @@
       Array.prototype.slice.call(video.querySelectorAll('track')).forEach(function (t) { t.remove(); });
       var cfg = settings();
       var linePercent = Math.max(0, Math.min(100, 100 - (Number(cfg.subtitlePosition) || 0)));
-      var blob = new Blob([srtToVtt(text, linePercent)], { type: 'text/vtt' });
+      var syncKey = 'joyplay.subSync.' + (playerState ? playerState.videoId : '');
+      var offset = Number(storageGet(syncKey)) || 0;
+      var blob = new Blob([srtToVtt(text, linePercent, offset)], { type: 'text/vtt' });
       var blobUrl = URL.createObjectURL(blob);
       onBlobUrl(blobUrl);
       var track = document.createElement('track');
@@ -4673,6 +5057,31 @@
         if (positionValue) positionValue.textContent = positionInput.value + '%';
         updateSettings({ subtitlePosition: Number(positionInput.value) });
         applySubtitleStyle();
+      });
+    }
+
+    var syncInput = document.getElementById('sub-sync');
+    var syncValue = document.getElementById('sub-sync-value');
+    var syncKey2 = 'joyplay.subSync.' + (playerState ? playerState.videoId : '');
+    function applySync(v) {
+      v = Math.max(-10, Math.min(10, Math.round(v * 10) / 10));
+      storageSet(syncKey2, String(v));
+      if (syncInput) syncInput.value = v;
+      if (syncValue) syncValue.textContent = v.toFixed(1) + 'd';
+      if (rawSubText) attachSubtitle(rawSubText, rawSubLang);
+    }
+    if (syncInput) {
+      var cur = Number(storageGet(syncKey2)) || 0;
+      syncInput.value = cur;
+      if (syncValue) syncValue.textContent = cur.toFixed(1) + 'd';
+      syncInput.addEventListener('input', function () {
+        applySync(Number(syncInput.value));
+      });
+      document.getElementById('sub-sync-minus').addEventListener('click', function () {
+        applySync((Number(storageGet(syncKey2)) || 0) - 0.1);
+      });
+      document.getElementById('sub-sync-plus').addEventListener('click', function () {
+        applySync((Number(storageGet(syncKey2)) || 0) + 0.1);
       });
     }
 
@@ -5000,7 +5409,12 @@
           (addonFilter === pair[0] ? ' class="active"' : '') + '>' + pair[1] + '</button>';
       }).join('') +
       '</div></div>' +
-      '<div class="addon-list" id="addon-list"></div>';
+      '<div class="addon-list" id="addon-list"></div>' +
+      '<section class="addon-form-card"><h2>Jelajahi Katalog Add-on</h2>' +
+      '<div class="search-history">' +
+      '<button type="button" class="search-filter-chip active" data-addon-cat="official">Resmi</button>' +
+      '<button type="button" class="search-filter-chip" data-addon-cat="community">Komunitas</button>' +
+      '</div><div id="addon-catalog"><p class="inline-note">Memuat katalog\u2026</p></div></section>';
 
     app.querySelectorAll('[data-addon-filter]').forEach(function (btn) {
       btn.addEventListener('click', function () {
@@ -5016,6 +5430,53 @@
     await ensureManifests();
     if (seq !== renderSeq) return;
     renderAddonList();
+
+    async function loadAddonCatalog(catId) {
+      var box = document.getElementById('addon-catalog');
+      if (!box) return;
+      box.innerHTML = '<p class="inline-note">Memuat katalog\u2026</p>';
+      try {
+        var data = await fetchJSON(
+          'https://v3-cinemeta.strem.io/addon_catalog/all/' + catId + '.json');
+        if (seq !== renderSeq) return;
+        var entries = (data && data.addons) || [];
+        box.innerHTML = entries.length ? entries.map(function (entry) {
+          var m = entry.manifest || {};
+          var installed = addons.some(function (a) {
+            return a.manifestUrl === entry.transportUrl;
+          });
+          return '<div class="setting-row"><span class="setting-text">' +
+            '<span class="setting-label">' + esc(m.name || entry.transportUrl) + '</span>' +
+            '<span class="setting-desc">' + esc(m.description || '') + '</span></span>' +
+            '<button type="button" class="btn' + (installed ? '' : ' btn-primary') +
+            '" data-install-catalog="' + esc(entry.transportUrl) + '"' +
+            (installed ? ' disabled' : '') + '>' +
+            (installed ? 'Terpasang' : 'Pasang') + '</button></div>';
+        }).join('') : '<p class="inline-note">Katalog kosong.</p>';
+        box.querySelectorAll('[data-install-catalog]').forEach(function (btn) {
+          btn.addEventListener('click', async function () {
+            btn.disabled = true;
+            btn.textContent = 'Memasang\u2026';
+            var result = await installAddonFromUrl(
+              btn.getAttribute('data-install-catalog'));
+            toast(result.message);
+            renderAddonList();
+            loadAddonCatalog(catId);
+          });
+        });
+      } catch (e) {
+        box.innerHTML = '<p class="inline-error">Katalog add-on tidak bisa dimuat.</p>';
+      }
+    }
+    app.querySelectorAll('[data-addon-cat]').forEach(function (chip) {
+      chip.addEventListener('click', function () {
+        app.querySelectorAll('[data-addon-cat]').forEach(function (c) {
+          c.classList.toggle('active', c === chip);
+        });
+        loadAddonCatalog(chip.getAttribute('data-addon-cat'));
+      });
+    });
+    loadAddonCatalog('official');
 
     var form = document.getElementById('addon-form');
     var input = document.getElementById('addon-url');
@@ -5261,6 +5722,28 @@
       esc(cfg.autoplayPopupSeconds) + '"></div>' +
       '</section>' +
 
+      '<section class="settings-card"><h2 class="section-title">Intro, Credit &amp; Episode Berikutnya</h2>' +
+      '<div class="setting-row"><label class="setting-text" for="set-skip-mode">' +
+      '<span class="setting-label">Lewati intro &amp; rekap</span></label>' +
+      '<select id="set-skip-mode" class="text-input">' +
+      '<option value="button"' + (cfg.skipMode === 'button' ? ' selected' : '') + '>Tampilkan tombol</option>' +
+      '<option value="auto"' + (cfg.skipMode === 'auto' ? ' selected' : '') + '>Otomatis lewati</option>' +
+      '<option value="off"' + (cfg.skipMode === 'off' ? ' selected' : '') + '>Mati</option>' +
+      '</select></div>' +
+      switchRowHTML('set-credit-prompt', 'Pilihan credit scene',
+        'Bubble Tonton Credit / Episode Berikutnya saat credit title.', cfg.creditPrompt !== false) +
+      '<div class="setting-row"><label class="setting-text" for="set-next-server">' +
+      '<span class="setting-label">Server episode berikutnya</span></label>' +
+      '<select id="set-next-server" class="text-input">' +
+      '<option value="same"' + (cfg.nextServerMode !== 'best' ? ' selected' : '') + '>Server sama dulu</option>' +
+      '<option value="best"' + (cfg.nextServerMode === 'best' ? ' selected' : '') + '>Server terbaik</option>' +
+      '</select></div>' +
+      '<div class="setting-row"><span class="setting-text">' +
+      '<span class="setting-label">Baris katalog tersembunyi</span>' +
+      '<span class="setting-desc">' + ((cfg.hiddenRows || []).length) + ' baris disembunyikan dari Beranda.</span></span>' +
+      '<button type="button" class="btn" id="set-restore-rows">Tampilkan lagi</button></div>' +
+      '</section>' +
+
       '<section class="settings-card"><h2 class="section-title">Player · Kontrol</h2>' +
       '<div class="setting-row"><label class="setting-text" for="set-seek">' +
       '<span class="setting-label">Seek tombol panah (detik)</span>' +
@@ -5324,6 +5807,15 @@
     bindValue('set-sub-color', 'subtitleColor');
     bindValue('set-sub-bg', 'subtitleBackground');
     bindSwitch('set-autoplay', 'autoplayNext');
+    bindValue('set-skip-mode', 'skipMode');
+    bindSwitch('set-credit-prompt', 'creditPrompt');
+    bindValue('set-next-server', 'nextServerMode');
+    var restoreRowsBtn = document.getElementById('set-restore-rows');
+    if (restoreRowsBtn) restoreRowsBtn.addEventListener('click', function () {
+      updateSettings({ hiddenRows: [] });
+      toast('Semua baris katalog ditampilkan lagi.');
+      viewSettings();
+    });
     bindValue('set-autoplay-seconds', 'autoplayPopupSeconds', function (v) {
       return Math.max(0, Math.min(120, Number(v) || 0));
     });
@@ -5442,6 +5934,8 @@
     var wasSolid = document.body.classList.contains('topbar-solid');
     var solid = wasSolid ? window.scrollY > 8 : window.scrollY > 24;
     document.body.classList.toggle('topbar-solid', solid);
+    document.body.classList.toggle('home-at-top',
+      hasHero && window.scrollY <= 24 && (location.hash === '#/' || location.hash === ''));
   }
   function queueTopbarUpdate() {
     if (topbarTicking) return;
@@ -5631,5 +6125,36 @@
   })();
 
   window.addEventListener('hashchange', route);
+
+  /* Opening logo pita: sekali per sesi, ketuk untuk lewati,
+     suara bila diizinkan browser, kalau ditahan putar bisu. */
+  (function openingOverlay() {
+    var overlay = document.getElementById('opening-overlay');
+    var video = document.getElementById('opening-video');
+    if (!overlay || !video) return;
+    try {
+      if (sessionStorage.getItem('joyplay.openingSeen')) return;
+      sessionStorage.setItem('joyplay.openingSeen', '1');
+    } catch (e) { /* tetap tampilkan */ }
+    overlay.hidden = false;
+    var done = false;
+    function finish() {
+      if (done) return;
+      done = true;
+      overlay.classList.add('fading');
+      setTimeout(function () { overlay.hidden = true; video.pause(); }, 480);
+    }
+    overlay.addEventListener('click', finish);
+    video.addEventListener('ended', finish);
+    video.addEventListener('error', finish);
+    setTimeout(finish, 6500);
+    var p = video.play();
+    if (p && p.catch) p.catch(function () {
+      video.muted = true;
+      var p2 = video.play();
+      if (p2 && p2.catch) p2.catch(finish);
+    });
+  })();
+
   initializeApp();
 })();

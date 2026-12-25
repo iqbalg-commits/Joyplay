@@ -8,12 +8,16 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css?v=20261224-38">
+  <link rel="icon" href="favicon.png" type="image/png">
+  <link rel="stylesheet" href="style.css?v=20261225-39">
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js" defer></script>
-  <script src="app.js?v=20261224-38" defer></script>
+  <script src="app.js?v=20261225-39" defer></script>
 </head>
 <body>
+  <div id="opening-overlay" class="opening-overlay" hidden>
+    <video id="opening-video" src="opening.mp4" playsinline preload="auto"></video>
+    <span class="opening-skip">Ketuk untuk lewati</span>
+  </div>
   <div class="shell">
     <aside class="sidebar">
       <nav class="side-nav" aria-label="Navigasi utama">
@@ -40,7 +44,7 @@
       <header class="topbar">
         <a class="mobile-brand" href="#/" aria-label="Joyplay, ke beranda"><img class="mobile-brand-logo" src="logo.png" alt="Joyplay"></a>
         <a class="mobile-search" href="#/search" aria-label="Pencarian"><img class="mobile-search-icon" src="search.png" alt=""></a>
-        <a class="top-brand" href="#/" aria-label="Joyplay, ke beranda"><img class="top-brand-logo" src="logo.svg" alt="Joyplay"></a>
+        <a class="top-brand" href="#/" aria-label="Joyplay, ke beranda"><img class="top-brand-logo" src="logo.png" alt="Joyplay"></a>
         <nav class="top-nav" aria-label="Navigasi utama">
           <a class="top-link" href="#/" data-nav="home">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.8V21h14V9.8"/><path d="M9.5 21v-5.5h5V21"/></svg>
