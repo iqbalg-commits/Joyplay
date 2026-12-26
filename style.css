@@ -3346,3 +3346,11 @@ body.topbar-solid:not(.has-hero) .topbar::before{background:transparent;backdrop
 .poster-row{scroll-behavior:auto;-webkit-overflow-scrolling:touch}
 img{content-visibility:auto}
 @media (prefers-reduced-motion:reduce){.loading-logo,.jp-fade-item{animation:none}}
+
+/* Responsive pill/badge text: never clip glyphs at any ratio/font scale */
+.top-link,.top-profile-button,.side-link,.discover-pill,.disc-sheet-item,.jp-manage-btn,.btn,.spotlight-detail,.spotlight-cert,.poster-rating,.continue-remaining{line-height:1.35}
+.discover-pill{min-height:44px}
+.side-link{min-height:44px}
+.poster-name{min-height:1.35em;height:auto;line-height:1.35}
+.poster-meta{min-height:1.4em;height:auto;line-height:1.4}
+@media (max-width:860px){.side-link{line-height:1.3}}
