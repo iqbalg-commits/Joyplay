@@ -1733,6 +1733,148 @@
       '</div></section>';
   }
 
+
+  /* ---------------- Untuk Kamu (rekomendasi lokal per profil) ----------------
+     Skor dari data profil aktif saja (watched, progress, Pustaka) dan
+     judul katalog yang sudah dimuat. Genre bobot terbesar, lalu rating
+     IMDb, kedekatan tahun, bahasa, tipe. Judul yang sudah ditonton,
+     sedang dilanjutkan, atau sudah di Pustaka tidak direkomendasikan.
+     Profil minim riwayat: jatuh ke populer berperingkat tertinggi.
+     Semua dihitung lokal, tidak ada data dikirim ke mana pun. */
+  function forYouGenres(meta) {
+    var g = meta.genres || meta.genre || [];
+    if (!Array.isArray(g)) g = [g];
+    return g.map(function (x) { return String(x || '').trim().toLowerCase(); })
+      .filter(Boolean);
+  }
+  function forYouYear(meta) {
+    var m = String(meta.releaseInfo || meta.year || '').match(/\d{4}/);
+    return m ? Number(m[0]) : null;
+  }
+  function forYouRating(meta) {
+    var r = parseFloat(meta.imdbRating);
+    return isFinite(r) ? Math.min(10, Math.max(0, r)) : 0;
+  }
+  function forYouLang(meta) {
+    var raw = meta.originalLanguage || meta.original_language ||
+      meta.language || '';
+    if (Array.isArray(raw)) raw = raw[0] || '';
+    return String(raw || '').trim().toLowerCase().slice(0, 2);
+  }
+  function forYouItems(allMetas, limit) {
+    var byId = {};
+    (allMetas || []).forEach(function (meta) {
+      if (!meta || !meta.id) return;
+      var cur = byId[meta.id];
+      var score = forYouGenres(meta).length * 2 +
+        (meta.imdbRating ? 2 : 0) + (forYouLang(meta) ? 1 : 0);
+      if (!cur || score > cur._fyScore) {
+        var copy = Object.assign({}, meta); copy._fyScore = score;
+        byId[meta.id] = copy;
+      }
+    });
+    var ids = Object.keys(byId);
+    if (!ids.length) return [];
+    var excluded = {};
+    Object.keys(userData.progress || {}).forEach(function (k) {
+      var p = userData.progress[k]; if (p && p.id) excluded[p.id] = true;
+    });
+    (userData.library || []).forEach(function (item) {
+      if (item && item.id) excluded[item.id] = true;
+    });
+    Object.keys(userData.watched || {}).forEach(function (k) {
+      var w = userData.watched[k];
+      if (w && w.id) excluded[w.id] = true;
+      ids.forEach(function (id) {
+        if (k === id || k.indexOf(id + ':') === 0) excluded[id] = true;
+      });
+    });
+    var candidates = ids.map(function (id) { return byId[id]; })
+      .filter(function (m) { return !excluded[m.id]; });
+    if (!candidates.length) return [];
+
+    var seedWeight = {};
+    function seed(id, w) {
+      if (id && (!seedWeight[id] || w > seedWeight[id])) seedWeight[id] = w;
+    }
+    Object.keys(userData.watched || {}).forEach(function (k) {
+      var w = userData.watched[k];
+      if (w && w.id) seed(w.id, 3);
+      ids.forEach(function (id) {
+        if (k === id || k.indexOf(id + ':') === 0) seed(id, 3);
+      });
+    });
+    Object.keys(userData.progress || {}).forEach(function (k) {
+      var p = userData.progress[k]; if (p) seed(p.id, 2.5);
+    });
+    (userData.library || []).forEach(function (item) {
+      if (item) seed(item.id, 2);
+    });
+
+    var genreAff = {}, langAff = {}, typeAff = {};
+    var yearSum = 0, yearWeight = 0, seedCount = 0;
+    Object.keys(seedWeight).forEach(function (id) {
+      var meta = byId[id]; if (!meta) return;
+      seedCount++;
+      var w = seedWeight[id];
+      forYouGenres(meta).forEach(function (g) {
+        genreAff[g] = (genreAff[g] || 0) + w;
+      });
+      var lang = forYouLang(meta);
+      if (lang) langAff[lang] = (langAff[lang] || 0) + w;
+      var type = String(meta.type || 'movie').toLowerCase();
+      typeAff[type] = (typeAff[type] || 0) + w;
+      var y = forYouYear(meta);
+      if (y) { yearSum += y * w; yearWeight += w; }
+    });
+
+    var maxOf = function (obj) {
+      return Object.keys(obj).reduce(function (m, k) {
+        return Math.max(m, obj[k]);
+      }, 0) || 1;
+    };
+    if (seedCount < 2 || !Object.keys(genreAff).length) {
+      return candidates.slice().sort(function (a, b) {
+        return forYouRating(b) - forYouRating(a) ||
+          (forYouYear(b) || 0) - (forYouYear(a) || 0);
+      }).slice(0, limit || 20);
+    }
+    var maxGenre = maxOf(genreAff), maxLang = maxOf(langAff),
+      maxType = maxOf(typeAff);
+    var avgYear = yearWeight ? yearSum / yearWeight : null;
+    return candidates.map(function (meta) {
+      var s = 0;
+      forYouGenres(meta).forEach(function (g) {
+        s += ((genreAff[g] || 0) / maxGenre) * 15;
+      });
+      s += forYouRating(meta) * 0.6;
+      var y = forYouYear(meta);
+      if (y && avgYear) s += Math.max(0, 2 - Math.abs(y - avgYear) / 12);
+      var lang = forYouLang(meta);
+      if (lang) s += ((langAff[lang] || 0) / maxLang) * 1.5;
+      s += ((typeAff[String(meta.type || 'movie').toLowerCase()] || 0) /
+        maxType) * 1;
+      return { meta: meta, score: s };
+    }).sort(function (a, b) {
+      return b.score - a.score ||
+        forYouRating(b.meta) - forYouRating(a.meta);
+    }).slice(0, limit || 20).map(function (x) { return x.meta; });
+  }
+  function forYouRowHTML(allMetas) {
+    var items = forYouItems(allMetas, 20);
+    if (!items.length) return '';
+    var entrance = posterEntranceBatch('home-foryou');
+    return '<section class="catalog-section" id="foryou-section">' +
+      '<div class="catalog-head"><h2 class="catalog-title">' +
+      t('forYou') + '</h2></div>' +
+      '<div class="poster-row">' +
+      items.map(function (m) {
+        return posterCard(m, m.type,
+          entrance((m.type || 'movie') + ':' + m.id));
+      }).join('') +
+      '</div></section>';
+  }
+
   /* ---------------- View: Beranda ---------------- */
 
   async function viewHome() {
@@ -1742,6 +1884,7 @@
     app.innerHTML =
       (showSpotlight ? '<section class="spotlight" id="spotlight" hidden></section>' : '') +
       '<div id="continue-slot">' + continueRowHTML() + '</div>' +
+      '<div id="foryou-slot"></div>' +
       '<div id="catalogs">' + skeletonRow() + '</div>';
     var continueSlot = document.getElementById('continue-slot');
     function refreshContinue() {
@@ -2199,6 +2342,11 @@
       });
     });
     var spotlightBuilt = false;
+    var forYouMetas = [];
+    function refreshForYou() {
+      var slot = document.getElementById('foryou-slot');
+      if (slot && seq === renderSeq) slot.innerHTML = forYouRowHTML(forYouMetas);
+    }
     var pending = cats.length;
     var visible = cats.length;
     function catalogSettled(wasVisible) {
@@ -2238,6 +2386,13 @@
           ]).then(function (enriched) {
             if (seq === renderSeq) buildSpotlight(enriched);
           });
+        }
+        if (data && data.metas) {
+          data.metas.forEach(function (m) {
+            forYouMetas.push(Object.assign({}, m,
+              { type: m.type || entry.catalog.type }));
+          });
+          refreshForYou();
         }
         catalogSettled(fillCatalogSection(sectionEl, entry, data && data.metas));
       }).catch(function () {
@@ -6230,6 +6385,7 @@
     library: ['Pustaka', 'Library'], profile: ['Profil', 'Profile'],
     search: ['Pencarian', 'Search'], settings: ['Pengaturan', 'Settings'],
     continueWatching: ['Lanjutkan Menonton', 'Continue Watching'],
+    forYou: ['Untuk Kamu', 'For You'],
     seeDetails: ['Lihat Detail', 'See Details'], movie: ['Film', 'Movie'],
     series: ['Serial', 'Series'], allGenres: ['Semua Genre', 'All Genres'],
     chooseType: ['Pilih Tipe', 'Choose Type'],
