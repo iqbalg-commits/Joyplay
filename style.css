@@ -3354,3 +3354,23 @@ img{content-visibility:auto}
 .poster-name{min-height:1.35em;height:auto;line-height:1.35}
 .poster-meta{min-height:1.4em;height:auto;line-height:1.4}
 @media (max-width:860px){.side-link{line-height:1.3}}
+
+/* Picker profil skala proporsional: --jp-s = sisi terpendek viewport/400,
+   min 1 (HP sama), maks 2.4 (tablet/TV membesar sebanding). */
+.jp-profile-picker{--jp-s:clamp(1,calc(100vmin / 400px),2.4);padding:calc(28px*var(--jp-s)) calc(18px*var(--jp-s)) calc(56px*var(--jp-s))}
+.jp-picker-logo{width:min(calc(220px*var(--jp-s)*(1 + (var(--jp-s) - 1)*0.5)),52vw)}
+.jp-picker-title{font-size:calc(32px*var(--jp-s));margin:calc(22px*var(--jp-s)) 0 calc(34px*var(--jp-s))}
+.jp-picker-grid{gap:calc(26px*var(--jp-s));max-width:calc(760px*var(--jp-s))}
+.jp-picker-item{gap:calc(10px*var(--jp-s));font-size:calc(16px*var(--jp-s))}
+.jp-picker-avatar,.jp-picker-avatar .jp-avatar{width:calc(112px*var(--jp-s));height:calc(112px*var(--jp-s));border-width:calc(2px*var(--jp-s))}
+.jp-picker-avatar.jp-add{font-size:calc(52px*var(--jp-s))}
+.jp-lock{font-size:calc(18px*var(--jp-s));right:calc(8px*var(--jp-s));bottom:calc(8px*var(--jp-s))}
+.jp-manage-btn{padding:calc(12px*var(--jp-s)) calc(34px*var(--jp-s));font-size:calc(16px*var(--jp-s))}
+@media (orientation:landscape){
+ .jp-profile-picker{justify-content:center;padding-bottom:calc(20px*var(--jp-s))}
+ .jp-picker-logo{width:min(calc(150px*var(--jp-s)*(1 + (var(--jp-s) - 1)*0.5)),40vw);margin-top:0}
+ .jp-picker-title{font-size:calc(24px*var(--jp-s));margin:calc(10px*var(--jp-s)) 0 calc(16px*var(--jp-s))}
+ .jp-picker-avatar,.jp-picker-avatar .jp-avatar{width:calc(72px*var(--jp-s));height:calc(72px*var(--jp-s))}
+ .jp-picker-item{font-size:calc(14px*var(--jp-s))}
+ .jp-manage-btn{margin-top:calc(22px*var(--jp-s))}
+}
