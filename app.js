@@ -427,6 +427,7 @@
     nextServerMode: 'same',
     hiddenRows: [],
     searchHistory: [],
+    appLanguage: 'id',
     seekSeconds: 10,
     seekShiftSeconds: 3
   };
@@ -956,6 +957,8 @@
       progress: {},
       watched: {},
       settings: {},
+      profiles: [],
+      profileData: {},
       settingsUpdatedAt: 0,
       updatedAt: 0
     };
@@ -988,6 +991,19 @@
     }
     if (raw.settings && typeof raw.settings === 'object' && !Array.isArray(raw.settings)) {
       out.settings = raw.settings;
+    }
+    if (Array.isArray(raw.profiles)) {
+      out.profiles = raw.profiles.filter(function (p) {
+        return p && typeof p.id === 'string' && p.id;
+      }).slice(0, 5).map(function (p) {
+        return { id: p.id, name: String(p.name || 'Profil'),
+          avatar: ((Number(p.avatar) || 0) % 15 + 15) % 15,
+          pinSalt: p.pinSalt || null, pinHash: p.pinHash || null };
+      });
+    }
+    if (raw.profileData && typeof raw.profileData === 'object' &&
+        !Array.isArray(raw.profileData)) {
+      out.profileData = raw.profileData;
     }
     out.settingsUpdatedAt = Number(raw.settingsUpdatedAt) || 0;
     out.updatedAt = Number(raw.updatedAt) || 0;
@@ -1036,6 +1052,14 @@
       out.settings = local.settings;
       out.settingsUpdatedAt = local.settingsUpdatedAt;
     }
+    var profileSource = (server.updatedAt || 0) >= (local.updatedAt || 0)
+      ? server : local;
+    out.profiles = profileSource.profiles.length
+      ? profileSource.profiles : (local.profiles.length ? local.profiles : server.profiles);
+    out.profileData = Object.assign({}, local.profileData, server.profileData);
+    if (profileSource === local) {
+      out.profileData = Object.assign({}, server.profileData, local.profileData);
+    }
     out.updatedAt = Math.max(local.updatedAt || 0, server.updatedAt || 0);
     return out;
   }
@@ -1066,6 +1090,7 @@
   }
 
   function touchUserData() {
+    if (typeof snapshotActiveProfile === 'function') snapshotActiveProfile();
     userData.updatedAt = Date.now();
     saveUserDataLocal();
     queueUserDataSync();
@@ -1417,7 +1442,7 @@
     var year = meta.releaseInfo || meta.year || '';
     var poster = meta.poster
       ? '<img src="' + esc(meta.poster) + '" alt="Poster ' + esc(meta.name || '') +
-        '" loading="lazy" onerror="this.remove()">'
+        '" loading="lazy" decoding="async" fetchpriority="low" onerror="this.remove()">'
       : '';
     return '<a class="poster-card"' + (entranceAttrs || '') +
       ' href="#/detail/' + encodeURIComponent(type) + '/' +
@@ -1477,6 +1502,7 @@
           entrance((m.type || entry.catalog.type) + ':' + m.id));
       }).join('') +
       '</div>';
+    markCatalogReady();
     return true;
   }
 
@@ -1684,9 +1710,12 @@
     });
     scopeEl.querySelectorAll('[data-remove-progress]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        clearProgress(btn.getAttribute('data-remove-progress'));
-        toast('Dihapus dari Lanjutkan Menonton.');
-        if (onChange) onChange();
+        var videoId = btn.getAttribute('data-remove-progress');
+        snapDelete(btn.closest('.continue-card'), function () {
+          clearProgress(videoId);
+          toast('Dihapus dari Lanjutkan Menonton.');
+          if (onChange) onChange();
+        });
       });
     });
   }
@@ -1696,7 +1725,7 @@
     if (!list.length) return '';
     var entrance = posterEntranceBatch('home-continue');
     return '<section class="catalog-section" id="continue-section">' +
-      '<div class="catalog-head"><h2 class="catalog-title">Lanjutkan Menonton</h2></div>' +
+      '<div class="catalog-head"><h2 class="catalog-title">' + t('continueWatching') + '</h2></div>' +
       '<div class="poster-row continue-row">' +
       list.map(function (progress) {
         return continueCardHTML(progress, entrance(progress.videoId));
@@ -1790,7 +1819,7 @@
         }
         if (meta.imdbRating) {
           groups.push(
-            '<span class="spotlight-imdb"><span class="imdb-badge">IMDb</span>' +
+            '<span class="spotlight-imdb"><img class="imdb-logo" src="imdb.png" alt="IMDb">' +
             '<strong>' + esc(meta.imdbRating) + '</strong></span>'
           );
         }
@@ -2423,13 +2452,29 @@
     loaded: false
   };
 
+  function shortCatalogName(entry) {
+    return cleanCatalogTitle(entry.catalog.name || entry.catalog.id)
+      .replace(/\s*[\u00b7|]\s*[^\u00b7|]+$/,'').trim();
+  }
+  function discoverRank(entry) {
+    var n = shortCatalogName(entry).toLowerCase();
+    if (/popular/.test(n)) return 0;
+    if (/trending/.test(n)) return 1;
+    if (/top rated/.test(n)) return 2;
+    if (/by year/.test(n)) return 3;
+    return 99;
+  }
   function discoverCatalogs(type) {
-    return catalogList().filter(function (entry) {
+    var all = catalogList().filter(function (entry) {
       if (entry.catalog.type !== type) return false;
       // Katalog yang mewajibkan extra selain genre (mis. search) tidak bisa dijelajahi.
       return !extraList(entry.catalog).some(function (e) {
         return e.isRequired && e.name !== 'genre';
       });
+    });
+    var kept = all.filter(function (e) { return discoverRank(e) < 99; });
+    return (kept.length ? kept : all).sort(function (a, b) {
+      return discoverRank(a) - discoverRank(b);
     });
   }
 
@@ -2455,20 +2500,15 @@
 
   function discoverHTML(headingTag) {
     var tag = headingTag === 'h2' ? 'h2' : 'h1';
-    return '<section class="discover-section" aria-label="Jelajah">' +
-      '<div class="discover-head">' +
-      '<' + tag + ' class="page-title">Jelajah</' + tag + '>' +
-      '<div class="segmented" role="tablist" aria-label="Tipe konten">' +
-      '<button type="button" data-discover-type="movie">Film</button>' +
-      '<button type="button" data-discover-type="series">Series</button>' +
-      '</div></div>' +
-      '<div class="discover-filters">' +
-      '<label class="filter-field"><span>Katalog</span>' +
-      '<select id="discover-catalog" class="text-input"><option value="">Memuat…</option></select></label>' +
-      '<label class="filter-field" id="discover-genre-field" hidden><span>Genre</span>' +
-      '<select id="discover-genre" class="text-input"></select></label>' +
+    return '<section class="discover-section" aria-label="' + t('discover') + '">' +
+      '<' + tag + ' class="page-title">' + t('discover') + '</' + tag + '>' +
+      '<div class="discover-pills">' +
+      '<button type="button" class="discover-pill" id="disc-type-pill"></button>' +
+      '<button type="button" class="discover-pill" id="disc-catalog-pill"></button>' +
+      '<button type="button" class="discover-pill" id="disc-genre-pill"></button>' +
       '</div>' +
-      '<div id="discover-results"><p class="inline-note">Memuat katalog…</p></div>' +
+      '<div id="discover-results"><p class="inline-note">…</p></div>' +
+      '<div id="disc-sheet" class="disc-sheet" hidden></div>' +
       '</section>';
   }
 
@@ -2481,17 +2521,34 @@
 
   async function mountDiscover(seq) {
 
-    var typeBtns = app.querySelectorAll('[data-discover-type]');
-    var catalogSelect = document.getElementById('discover-catalog');
-    var genreField = document.getElementById('discover-genre-field');
-    var genreSelect = document.getElementById('discover-genre');
     var resultsEl = document.getElementById('discover-results');
+    var sheet = document.getElementById('disc-sheet');
     var entries = [];
-
-    function syncTypeButtons() {
-      typeBtns.forEach(function (b) {
-        b.classList.toggle('active', b.getAttribute('data-discover-type') === discoverState.type);
+    var genreFallback = [];
+    function pillLabel(id, text) {
+      var el = document.getElementById(id);
+      if (el) el.innerHTML = esc(text) + ' <span aria-hidden="true">▾</span>';
+    }
+    function openSheet(title, options, current, onPick) {
+      sheet.hidden = false;
+      sheet.innerHTML = '<div class="disc-sheet-card"><h2>' + esc(title) +
+        '</h2>' + options.map(function (o) {
+          return '<button type="button" class="disc-sheet-item' +
+            (o.value === current ? ' active' : '') + '" data-value="' +
+            esc(o.value) + '">' + esc(o.label) +
+            (o.value === current ? '<span>✓</span>' : '') + '</button>';
+        }).join('') + '</div>';
+      sheet.querySelectorAll('[data-value]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          sheet.hidden = true;
+          onPick(btn.getAttribute('data-value'));
+        });
       });
+      sheet.onclick = function (e) { if (e.target === sheet) sheet.hidden = true; };
+    }
+    function syncTypeButtons() {
+      pillLabel('disc-type-pill',
+        discoverState.type === 'movie' ? t('movie') : t('series'));
     }
 
     function currentEntry() {
@@ -2502,48 +2559,42 @@
 
     function syncGenreOptions(entry) {
       var options = entry ? genreOptionsOf(entry.catalog) : [];
+      if (!options.length) options = genreFallback;
       var genreRequired = !!(entry && extraList(entry.catalog).some(function (e) {
         return e.name === 'genre' && e.isRequired;
       }));
-      if (!options.length) {
-        genreField.hidden = true;
-        discoverState.genre = '';
-        return;
-      }
-      genreField.hidden = false;
-      genreSelect.innerHTML =
-        (genreRequired ? '' : '<option value="">Semua genre</option>') +
-        options.map(function (g) {
-          return '<option value="' + esc(g) + '">' + esc(g) + '</option>';
-        }).join('');
       if (options.indexOf(discoverState.genre) === -1) {
-        discoverState.genre = genreRequired ? options[0] : '';
+        discoverState.genre = genreRequired && options.length ? options[0] : '';
       }
-      genreSelect.value = discoverState.genre;
+      pillLabel('disc-genre-pill', discoverState.genre || t('allGenres'));
+      discoverState.genreOptions = options;
+      discoverState.genreRequired = genreRequired;
     }
 
     function syncCatalogOptions() {
       entries = discoverCatalogs(discoverState.type);
-      if (!entries.length) {
-        catalogSelect.innerHTML = '<option value="">Tidak ada katalog</option>';
-        catalogSelect.disabled = true;
-        genreField.hidden = true;
-        return;
-      }
-      catalogSelect.disabled = false;
-      catalogSelect.innerHTML = entries.map(function (entry) {
-        var cat = entry.catalog;
-        return '<option value="' + esc(catalogKeyOf(entry)) + '">' +
-          esc(cleanCatalogTitle(cat.name || cat.id)) + '</option>';
-      }).join('');
+      if (!entries.length) { pillLabel('disc-catalog-pill', '—'); return; }
       var entry = currentEntry();
       discoverState.catalogKey = catalogKeyOf(entry);
-      catalogSelect.value = discoverState.catalogKey;
+      pillLabel('disc-catalog-pill', shortCatalogName(entry));
       syncGenreOptions(entry);
     }
 
     function renderGrid() {
-      if (!discoverState.metas.length) {
+      var metas = discoverState.metas;
+      if (discoverState.genre &&
+          !genreOptionsOf((currentEntry() || {}).catalog || {}).length) {
+        metas = metas.filter(function (m) {
+          var gs = m.genres || m.genre || [];
+          if (!Array.isArray(gs)) gs = [gs];
+          return gs.some(function (g) {
+            return String(g && g.name || g).toLowerCase() ===
+              discoverState.genre.toLowerCase();
+          });
+        });
+      }
+      discoverState.displayMetas = metas;
+      if (!metas.length) {
         resultsEl.innerHTML = '<p class="inline-note">Tidak ada judul di katalog ini.</p>';
         return;
       }
@@ -2556,7 +2607,7 @@
       ].join('|'));
       resultsEl.innerHTML =
         '<div class="poster-grid">' +
-        discoverState.metas.map(function (m) {
+        metas.map(function (m) {
           return posterCard(m, discoverState.type,
             entrance((m.type || discoverState.type) + ':' + m.id));
         }).join('') +
@@ -2613,6 +2664,17 @@
           }
         });
         discoverState.skip = discoverState.metas.length;
+        var gset = {};
+        discoverState.metas.forEach(function (m) {
+          var gs = m.genres || m.genre || [];
+          if (!Array.isArray(gs)) gs = [gs];
+          gs.forEach(function (g) {
+            var name = String(g && g.name || g || '').trim();
+            if (name) gset[name] = true;
+          });
+        });
+        genreFallback = Object.keys(gset).sort();
+        syncGenreOptions(entry);
         discoverState.loaded = true;
         renderGrid();
       } catch (e) {
@@ -2634,30 +2696,42 @@
       }
     }
 
-    typeBtns.forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var type = btn.getAttribute('data-discover-type');
+    document.getElementById('disc-type-pill').addEventListener('click', function () {
+      openSheet(t('chooseType'), [
+        { value: 'movie', label: t('movie') },
+        { value: 'series', label: t('series') }
+      ], discoverState.type, function (type) {
         if (type === discoverState.type && discoverState.loaded) return;
         discoverState.type = type;
         discoverState.catalogKey = null;
         discoverState.genre = '';
         discoverState.loaded = false;
-        syncTypeButtons();
-        syncCatalogOptions();
-        loadPage(false);
+        syncTypeButtons(); syncCatalogOptions(); loadPage(false);
       });
     });
-    catalogSelect.addEventListener('change', function () {
-      discoverState.catalogKey = catalogSelect.value;
-      discoverState.genre = '';
-      discoverState.loaded = false;
-      syncGenreOptions(currentEntry());
-      loadPage(false);
+    document.getElementById('disc-catalog-pill').addEventListener('click', function () {
+      openSheet(t('chooseCatalog'), entries.map(function (entry) {
+        return { value: catalogKeyOf(entry), label: shortCatalogName(entry) };
+      }), discoverState.catalogKey, function (key) {
+        discoverState.catalogKey = key;
+        discoverState.genre = '';
+        discoverState.loaded = false;
+        syncCatalogOptions(); loadPage(false);
+      });
     });
-    genreSelect.addEventListener('change', function () {
-      discoverState.genre = genreSelect.value;
-      discoverState.loaded = false;
-      loadPage(false);
+    document.getElementById('disc-genre-pill').addEventListener('click', function () {
+      var options = discoverState.genreOptions || [];
+      var opts = (discoverState.genreRequired ? [] :
+        [{ value: '', label: t('allGenres') }]).concat(
+        options.map(function (g) { return { value: g, label: g }; }));
+      openSheet(t('chooseGenre'), opts, discoverState.genre, function (g) {
+        discoverState.genre = g;
+        discoverState.loaded = false;
+        syncGenreOptions(currentEntry());
+        if (genreOptionsOf((currentEntry() || {}).catalog || {}).length) {
+          loadPage(false);
+        } else renderGrid();
+      });
     });
 
     syncTypeButtons();
@@ -2748,7 +2822,7 @@
           '<span class="cast-initials" aria-hidden="true">' + esc(initials) + '</span>' +
           (person.photo
             ? '<img src="' + esc(person.photo) + '" alt="Foto ' + esc(person.name) +
-              '" loading="lazy" onerror="this.remove()">'
+              '" loading="lazy" decoding="async" fetchpriority="low" onerror="this.remove()">'
             : '') +
           '</span>' +
           '<span class="cast-name">' + esc(person.name) + '</span>' +
@@ -2960,7 +3034,7 @@
       '<p class="eyebrow">' + esc(typeLabel(type)) + '</p>' +
       '<h1 class="detail-title">' + esc(meta.name || 'Tanpa judul') + '</h1>' +
       '<div class="detail-meta-line">' +
-      (meta.imdbRating ? '<span class="rating">★ ' + esc(meta.imdbRating) + '</span>' : '') +
+      (meta.imdbRating ? '<span class="rating"><img class="imdb-logo" src="imdb.png" alt="IMDb"> ' + esc(meta.imdbRating) + '</span>' : '') +
       (year ? '<span>' + esc(String(year)) + '</span>' : '') +
       (meta.runtime ? '<span>' + esc(meta.runtime) + '</span>' : '') +
       '</div>' +
@@ -5509,6 +5583,18 @@
     var form = document.getElementById('pin-form');
     var status = document.getElementById('pin-status');
     document.getElementById('pin-value').focus();
+    ['pin-value', 'pin-confirm'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('input', function () {
+        el.value = el.value.replace(/\D/g, '').slice(0, 4);
+        if (el.value.length === 4) {
+          if (create && id === 'pin-value') {
+            document.getElementById('pin-confirm').focus();
+          } else if (form.requestSubmit) form.requestSubmit();
+        }
+      });
+    });
     form.addEventListener('submit', async function (event) {
       event.preventDefault();
       var pin = document.getElementById('pin-value').value.trim();
@@ -5726,7 +5812,7 @@
       '<div class="poster-frame"><div class="poster-fallback">' + esc(item.name || '?') + '</div>' +
       (item.poster
         ? '<img src="' + esc(item.poster) + '" alt="Poster ' + esc(item.name || '') +
-          '" loading="lazy" onerror="this.remove()">'
+          '" loading="lazy" decoding="async" fetchpriority="low" onerror="this.remove()">'
         : '') +
       (watched ? '<span class="watched-badge poster-watched">✓ Ditonton</span>' : '') +
       '</div>' +
@@ -5805,9 +5891,11 @@
       app.querySelectorAll('[data-library-remove]').forEach(function (btn) {
         btn.addEventListener('click', function () {
           var parts = btn.getAttribute('data-library-remove').split(':');
-          removeFromLibrary(parts[0], parts.slice(1).join(':'));
-          toast('Dihapus dari Pustaka.');
-          render();
+          snapDelete(btn.closest('.library-card'), function () {
+            removeFromLibrary(parts[0], parts.slice(1).join(':'));
+            toast('Dihapus dari Pustaka.');
+            render();
+          });
         });
       });
       app.querySelectorAll('[data-library-watched]').forEach(function (btn) {
@@ -5855,15 +5943,21 @@
     var cfg = settings();
 
     app.innerHTML =
-      '<p class="eyebrow">Preferensi</p>' +
-      '<h1 class="page-title">Pengaturan</h1>' +
+      '<p class="eyebrow">' + t('preferences') + '</p>' +
+      '<h1 class="page-title">' + t('settings') + '</h1>' +
       '<p class="page-sub">Pengaturan ini tersimpan per akun dan mengikuti kamu di perangkat mana pun.</p>' +
       '<p class="sync-status sync-' + userdataSyncStatus + '" data-userdata-sync role="status">' +
       esc(userdataSyncStatus === 'synced' ? 'Tersinkron ke akun'
         : userdataSyncStatus === 'syncing' ? 'Menyinkronkan ke akun…'
         : 'Hanya tersimpan di perangkat ini') + '</p>' +
 
-      '<section class="settings-card"><h2 class="section-title">Antarmuka</h2>' +
+      '<section class="settings-card"><h2 class="section-title">' + t('interface') + '</h2>' +
+      '<div class="setting-row setting-dropdown-row"><label class="setting-text" for="set-app-language">' +
+      '<span class="setting-label">' + t('appLanguage') + '</span></label>' +
+      '<select id="set-app-language" class="text-input setting-select">' +
+      '<option value="id"' + (cfg.appLanguage !== 'en' ? ' selected' : '') + '>Bahasa Indonesia</option>' +
+      '<option value="en"' + (cfg.appLanguage === 'en' ? ' selected' : '') + '>English</option>' +
+      '</select></div>' +
       switchRowHTML('set-spotlight', 'Tampilkan spotlight di beranda',
         'Hero besar berganti dari katalog populer di bagian atas beranda.', cfg.spotlight) +
       switchRowHTML('set-only-playable', 'Hanya tampilkan server yang bisa diputar di browser',
@@ -5999,6 +6093,11 @@
       span.style.bottom = (Number(current.subtitlePosition) || 0) + '%';
     }
 
+    var langSelect = document.getElementById('set-app-language');
+    if (langSelect) langSelect.addEventListener('change', function () {
+      updateSettings({ appLanguage: langSelect.value });
+      applyNavLanguage(); viewSettings();
+    });
     bindSwitch('set-spotlight', 'spotlight');
     bindSwitch('set-only-playable', 'onlyPlayableStreams');
     bindValue('set-sub-primary', 'subtitlePrimary');
@@ -6056,7 +6155,8 @@
   function viewProfile() {
     ++renderSeq;
     setActiveNav('profile');
-    var displayName = currentUsername || 'Tamu';
+    var prof = activeProfile();
+    var displayName = prof ? prof.name : (currentUsername || 'Tamu');
     var initial = displayName.charAt(0).toUpperCase() || '?';
     var active = addons.filter(function (a) { return !a.disabled; }).length;
     var chevron =
@@ -6088,7 +6188,8 @@
     app.innerHTML =
       '<section class="profile-page">' +
       '<div class="profile-hero">' +
-      '<span class="profile-page-avatar" aria-hidden="true">' + esc(initial) + '</span>' +
+      '<span class="profile-page-avatar" aria-hidden="true">' +
+      (prof ? avatarSVG(prof.avatar, 72) : esc(initial)) + '</span>' +
       '<div class="profile-hero-copy">' +
       '<p class="eyebrow">Profil</p>' +
       '<h1 class="page-title">' + esc(displayName) + '</h1>' +
@@ -6098,7 +6199,14 @@
       menuLink('#/addons', addonIcon, 'Add-on',
         addons.length + ' terpasang' + (active !== addons.length ? ' · ' + active + ' aktif' : ''),
         'profile-addon-count') +
-      menuLink('#/settings', settingsIcon, 'Pengaturan', 'Subtitle, player, dan tampilan') +
+      menuLink('#/settings', settingsIcon, t('settings'), 'Subtitle, player, dan tampilan') +
+      (profileOpen ? '' :
+        '<button type="button" class="profile-menu-item" id="switch-profile">' +
+        '<span class="profile-menu-icon">' + settingsIcon + '</span>' +
+        '<span class="profile-menu-copy"><strong>' +
+        (appLang() === 'en' ? 'Switch / Manage Profiles' : 'Ganti / Kelola Profil') +
+        '</strong><small>' + profilesList().length + ' / 5</small></span>' +
+        chevron + '</button>') +
       (profileOpen ? '' :
         '<button type="button" class="profile-menu-item profile-menu-logout" data-logout>' +
         '<span class="profile-menu-icon">' + logoutIcon + '</span>' +
@@ -6108,7 +6216,339 @@
 
     var logoutBtn = app.querySelector('[data-logout]');
     if (logoutBtn) logoutBtn.addEventListener('click', logout);
+    var switchBtn = document.getElementById('switch-profile');
+    if (switchBtn) switchBtn.addEventListener('click', async function () {
+      await showProfilePicker(false);
+      route();
+    });
   }
+
+
+  /* ---------------- Bahasa aplikasi (UI Joyplay saja) ---------------- */
+  var I18N = {
+    home: ['Beranda', 'Home'], discover: ['Jelajah', 'Explore'],
+    library: ['Pustaka', 'Library'], profile: ['Profil', 'Profile'],
+    search: ['Pencarian', 'Search'], settings: ['Pengaturan', 'Settings'],
+    continueWatching: ['Lanjutkan Menonton', 'Continue Watching'],
+    seeDetails: ['Lihat Detail', 'See Details'], movie: ['Film', 'Movie'],
+    series: ['Serial', 'Series'], allGenres: ['Semua Genre', 'All Genres'],
+    chooseType: ['Pilih Tipe', 'Choose Type'],
+    chooseCatalog: ['Pilih Katalog', 'Choose Catalog'],
+    chooseGenre: ['Pilih Genre', 'Choose Genre'],
+    whoWatching: ['Siapa yang menonton?', "Who's watching?"],
+    manageProfiles: ['Kelola Profil', 'Manage Profiles'],
+    addProfile: ['Tambah Profil', 'Add Profile'],
+    appLanguage: ['Bahasa aplikasi', 'App language'],
+    myList: ['Daftar Saya', 'My List'], all: ['Semua', 'All'],
+    loadMore: ['Muat lagi', 'Load more'], logout: ['Keluar', 'Log out'],
+    preferences: ['Preferensi', 'Preferences'],
+    interface: ['Antarmuka', 'Interface']
+  };
+  function appLang() { return settings().appLanguage === 'en' ? 'en' : 'id'; }
+  function t(key) {
+    var pair = I18N[key];
+    if (!pair) return key;
+    return appLang() === 'en' ? pair[1] : pair[0];
+  }
+  function applyNavLanguage() {
+    document.documentElement.lang = appLang();
+    document.querySelectorAll('[data-i18n]').forEach(function (el) {
+      el.textContent = t(el.getAttribute('data-i18n'));
+    });
+    var input = document.getElementById('search-input');
+    if (input) input.placeholder = appLang() === 'en'
+      ? 'Search movies or series…' : 'Cari film atau series…';
+  }
+
+  /* ---------------- Profil ala Netflix (paritas Android) ----------------
+     profiles/profileData tersinkron di userdata yang sama dengan Android.
+     Level atas = cermin profil aktif. Add-on bersama, terkunci PIN
+     add-on yang sama (per perangkat di web). */
+  var activeProfileId = '';
+  var AVATAR_COLORS = ['#1f2937','#7f1d1d','#14532d','#1e3a8a','#581c87',
+    '#111827','#065f46','#7c2d12','#831843','#164e63','#3f3f46','#713f12',
+    '#312e81','#500724','#052e16'];
+  var AVATAR_GLYPHS = ['🦇','🕷','⚡','★','✊','🐆','◆','♛','♆','🏹',
+    '🔨','◐','///','⬢','➶'];
+  function avatarSVG(index, size) {
+    var i = ((Number(index) || 0) % 15 + 15) % 15;
+    return '<svg class="jp-avatar" width="' + (size || 96) + '" height="' +
+      (size || 96) + '" viewBox="0 0 100 100" aria-hidden="true">' +
+      '<circle cx="50" cy="50" r="48" fill="' + AVATAR_COLORS[i] + '"/>' +
+      '<text x="50" y="63" text-anchor="middle" font-size="38" fill="#fff">' +
+      AVATAR_GLYPHS[i] + '</text></svg>';
+  }
+  function profilesList() {
+    return Array.isArray(userData.profiles) ? userData.profiles : [];
+  }
+  function activeProfile() {
+    return profilesList().filter(function (p) {
+      return p.id === activeProfileId;
+    })[0] || profilesList()[0] || null;
+  }
+  function profileSlice() {
+    return {
+      library: userData.library, progress: userData.progress,
+      watched: userData.watched, settings: userData.settings,
+      searchHistory: settings().searchHistory || [],
+      hiddenCatalogs: settings().hiddenRows || []
+    };
+  }
+  function snapshotActiveProfile() {
+    if (!activeProfileId) return;
+    if (!userData.profileData || typeof userData.profileData !== 'object') {
+      userData.profileData = {};
+    }
+    userData.profileData[activeProfileId] = profileSlice();
+  }
+  function applyProfileSlice(slice) {
+    if (!slice || typeof slice !== 'object') return;
+    var norm = normalizeUserData(slice);
+    userData.library = norm.library;
+    userData.progress = norm.progress;
+    // watched Android bisa berbentuk map; normalize menangani map.
+    userData.watched = norm.watched;
+    userData.settings = norm.settings || {};
+    if (Array.isArray(slice.searchHistory)) {
+      userData.settings.searchHistory = slice.searchHistory;
+    }
+    if (Array.isArray(slice.hiddenCatalogs) &&
+        !Array.isArray(userData.settings.hiddenRows)) {
+      userData.settings.hiddenRows = slice.hiddenCatalogs;
+    }
+  }
+  function ensureProfiles() {
+    if (profileOpen) return;
+    if (!Array.isArray(userData.profiles) || !userData.profiles.length) {
+      userData.profiles = [{
+        id: 'p1', name: currentUsername || 'Profil 1', avatar: 0,
+        pinSalt: null, pinHash: null
+      }];
+      userData.profileData = userData.profileData || {};
+      if (!userData.profileData.p1) userData.profileData.p1 = profileSlice();
+    }
+    userData.profiles = userData.profiles.slice(0, 5);
+    var saved = storageGet('joyplay.activeProfile.' + (currentUsername || ''));
+    activeProfileId = profilesList().some(function (p) { return p.id === saved; })
+      ? saved : profilesList()[0].id;
+    var slice = userData.profileData && userData.profileData[activeProfileId];
+    if (slice) applyProfileSlice(slice);
+    snapshotActiveProfile();
+  }
+  function switchProfile(id) {
+    snapshotActiveProfile();
+    activeProfileId = id;
+    storageSet('joyplay.activeProfile.' + (currentUsername || ''), id);
+    var slice = userData.profileData && userData.profileData[id];
+    if (slice) applyProfileSlice(slice);
+    else {
+      userData.library = []; userData.progress = {};
+      userData.watched = {}; userData.settings = {};
+      snapshotActiveProfile();
+    }
+    touchUserData();
+    renderProfile();
+    applyNavLanguage();
+  }
+  async function sha256Hex(text) {
+    var buf = await crypto.subtle.digest(
+      'SHA-256', new TextEncoder().encode(text));
+    return Array.prototype.map.call(new Uint8Array(buf), function (b) {
+      return ('0' + b.toString(16)).slice(-2);
+    }).join('');
+  }
+  function askProfilePin(profile) {
+    return new Promise(function (resolve) {
+      var wrap = document.createElement('div');
+      wrap.className = 'jp-pin-overlay';
+      wrap.innerHTML = '<div class="jp-pin-card"><h2>' + esc(profile.name) +
+        '</h2><p>' + (appLang() === 'en' ? 'Enter PIN' : 'Masukkan PIN') +
+        '</p><input class="text-input pin-input" type="password" ' +
+        'inputmode="numeric" pattern="[0-9]*" maxlength="4" ' +
+        'autocomplete="off" placeholder="••••" aria-label="PIN">' +
+        '<p class="form-status error" role="status"></p></div>';
+      document.body.appendChild(wrap);
+      var input = wrap.querySelector('input');
+      var status = wrap.querySelector('.form-status');
+      setTimeout(function () { input.focus(); }, 30);
+      input.addEventListener('input', async function () {
+        input.value = input.value.replace(/\D/g, '').slice(0, 4);
+        if (input.value.length !== 4) return;
+        var hash = await sha256Hex((profile.pinSalt || '') + ':' + input.value);
+        if (hash === profile.pinHash) { wrap.remove(); resolve(true); }
+        else {
+          status.textContent = appLang() === 'en' ? 'Wrong PIN.' : 'PIN salah.';
+          input.value = ''; input.focus();
+        }
+      });
+      wrap.addEventListener('click', function (e) {
+        if (e.target === wrap) { wrap.remove(); resolve(false); }
+      });
+    });
+  }
+  function showProfilePicker(manage) {
+    return new Promise(function (resolve) {
+      var old = document.getElementById('jp-profile-picker');
+      if (old) old.remove();
+      var wrap = document.createElement('div');
+      wrap.id = 'jp-profile-picker';
+      wrap.className = 'jp-profile-picker';
+      function render() {
+        var list = profilesList();
+        wrap.innerHTML =
+          '<img class="jp-picker-logo jp-fade-item" src="logo.png" alt="Joyplay">' +
+          '<h1 class="jp-picker-title jp-fade-item">' +
+          (manage ? t('manageProfiles') : t('whoWatching')) + '</h1>' +
+          '<div class="jp-picker-grid">' +
+          list.map(function (p, i) {
+            return '<button type="button" class="jp-picker-item jp-fade-item" ' +
+              'style="animation-delay:' + (0.15 + i * 0.08) + 's" data-profile="' +
+              esc(p.id) + '"><span class="jp-picker-avatar">' +
+              avatarSVG(p.avatar, 112) +
+              (p.pinHash ? '<span class="jp-lock">🔒</span>' : '') +
+              '</span><span>' + esc(p.name) + '</span></button>';
+          }).join('') +
+          (!manage && list.length < 5
+            ? '<button type="button" class="jp-picker-item jp-fade-item" ' +
+              'data-add-profile><span class="jp-picker-avatar jp-add">+</span>' +
+              '<span>' + t('addProfile') + '</span></button>' : '') +
+          '</div>' +
+          '<button type="button" class="jp-manage-btn jp-fade-item" ' +
+          'data-manage>' + (manage
+            ? (appLang() === 'en' ? 'Done' : 'Selesai')
+            : t('manageProfiles')) + '</button>';
+        wrap.querySelectorAll('[data-profile]').forEach(function (btn) {
+          btn.addEventListener('click', async function () {
+            var p = profilesList().filter(function (x) {
+              return x.id === btn.getAttribute('data-profile');
+            })[0];
+            if (!p) return;
+            if (manage) { editProfile(p, render); return; }
+            if (p.pinHash && !(await askProfilePin(p))) return;
+            switchProfile(p.id);
+            wrap.classList.add('jp-picker-out');
+            setTimeout(function () { wrap.remove(); resolve(p); }, 260);
+          });
+        });
+        var add = wrap.querySelector('[data-add-profile]');
+        if (add) add.addEventListener('click', function () {
+          var p = { id: 'p' + Date.now().toString(36),
+            name: 'Profil ' + (profilesList().length + 1),
+            avatar: profilesList().length % 15, pinSalt: null, pinHash: null };
+          userData.profiles.push(p);
+          userData.profileData[p.id] = { library: [], progress: {},
+            watched: {}, settings: {}, searchHistory: [], hiddenCatalogs: [] };
+          touchUserData();
+          editProfile(p, render);
+        });
+        wrap.querySelector('[data-manage]').addEventListener('click', function () {
+          if (manage) { wrap.remove(); resolve(activeProfile()); }
+          else { manage = true; render(); }
+        });
+      }
+      function editProfile(p, rerender) {
+        var name = window.prompt(
+          appLang() === 'en' ? 'Profile name' : 'Nama profil', p.name);
+        if (name && name.trim()) p.name = name.trim().slice(0, 24);
+        var av = window.prompt(
+          (appLang() === 'en' ? 'Avatar number 1-15' : 'Nomor avatar 1-15'),
+          String((p.avatar || 0) + 1));
+        var n = parseInt(av, 10);
+        if (n >= 1 && n <= 15) p.avatar = n - 1;
+        var pin = window.prompt(appLang() === 'en'
+          ? 'New 4-digit PIN (blank = keep, 0000 = remove)'
+          : 'PIN baru 4 angka (kosong = tetap, 0000 = hapus)', '');
+        (async function () {
+          if (pin === '0000') { p.pinSalt = null; p.pinHash = null; }
+          else if (/^[0-9]{4}$/.test(pin || '')) {
+            p.pinSalt = Math.random().toString(36).slice(2) +
+              Date.now().toString(36);
+            p.pinHash = await sha256Hex(p.pinSalt + ':' + pin);
+          }
+          if (profilesList().length > 1 &&
+              window.confirm(appLang() === 'en'
+                ? 'Delete this profile?' : 'Hapus profil ini?')) {
+            userData.profiles = profilesList().filter(function (x) {
+              return x.id !== p.id;
+            });
+            delete userData.profileData[p.id];
+            if (activeProfileId === p.id) {
+              activeProfileId = profilesList()[0].id;
+              applyProfileSlice(userData.profileData[activeProfileId]);
+            }
+          }
+          touchUserData(); renderProfile(); rerender();
+        })();
+      }
+      document.body.appendChild(wrap);
+      render();
+    });
+  }
+
+  /* ---------------- Snap hapus: abu Thanos fade dari atas ---------------- */
+  function snapDelete(el, done) {
+    if (!el || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      done(); return;
+    }
+    var rect = el.getBoundingClientRect();
+    var canvas = document.createElement('canvas');
+    canvas.className = 'jp-snap-canvas';
+    canvas.width = Math.ceil(rect.width + 220);
+    canvas.height = Math.ceil(rect.height + 40);
+    canvas.style.left = (rect.left + window.scrollX - 10) + 'px';
+    canvas.style.top = (rect.top + window.scrollY - 20) + 'px';
+    document.body.appendChild(canvas);
+    var ctx = canvas.getContext('2d');
+    var particles = [];
+    for (var i = 0; i < 900; i++) {
+      particles.push({
+        x: 10 + Math.random() * rect.width,
+        y: 20 + Math.random() * rect.height,
+        vx: 0.6 + Math.random() * 2.6,
+        vy: -0.9 + Math.random() * 1.4,
+        s: 1 + Math.random() * 3,
+        born: (Math.random() * rect.height) / rect.height,
+        life: 0
+      });
+    }
+    el.classList.add('jp-snap-fade');
+    var start = performance.now();
+    function frame(now) {
+      var p = Math.min(1, (now - start) / 1500);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      particles.forEach(function (pt) {
+        if (p < pt.born * 0.75) return;
+        pt.life += 1;
+        pt.x += pt.vx; pt.y += pt.vy + Math.sin(pt.life / 6) * 0.3;
+        var a = Math.max(0, 1 - pt.life / 55);
+        ctx.fillStyle = 'rgba(205,205,205,' + a + ')';
+        ctx.fillRect(pt.x, pt.y, pt.s, pt.s);
+      });
+      if (p < 1) requestAnimationFrame(frame);
+      else { canvas.remove(); done(); }
+    }
+    requestAnimationFrame(frame);
+  }
+
+  /* ---------------- Loading screen logo (pengganti video opening) -------- */
+  var catalogReadyResolve = null;
+  var catalogReadyPromise = new Promise(function (r) {
+    catalogReadyResolve = r;
+  });
+  function markCatalogReady() {
+    if (catalogReadyResolve) { catalogReadyResolve(); catalogReadyResolve = null; }
+  }
+  async function finishLoadingScreen() {
+    var overlay = document.getElementById('loading-overlay');
+    if (!overlay || overlay.hidden) return;
+    await Promise.race([
+      catalogReadyPromise,
+      new Promise(function (r) { setTimeout(r, 5000); })
+    ]);
+    overlay.classList.add('jp-loading-zoom');
+    setTimeout(function () { overlay.hidden = true; }, 720);
+  }
+
 
   /* ---------------- Router & init ---------------- */
 
@@ -6194,7 +6634,8 @@
   }
 
   function renderProfile() {
-    var displayName = currentUsername || 'Tamu';
+    var prof = typeof activeProfile === 'function' ? activeProfile() : null;
+    var displayName = prof ? prof.name : (currentUsername || 'Tamu');
     var initial = displayName.charAt(0).toUpperCase() || '?';
     var card = document.getElementById('profile-card');
     var mobile = document.getElementById('mobile-profile');
@@ -6207,7 +6648,7 @@
     var mobileLogoutButton = document.getElementById('mobile-logout-button');
     var navAvatar = document.getElementById('nav-profile-avatar');
 
-    if (avatar) avatar.textContent = initial;
+    if (avatar) avatar.innerHTML = prof ? avatarSVG(prof.avatar, 34) : esc(initial);
     if (name) {
       name.textContent = displayName;
       name.title = displayName;
@@ -6223,7 +6664,7 @@
     }
     if (mobileLogoutButton) mobileLogoutButton.hidden = profileOpen;
     if (mobile) mobile.hidden = false;
-    if (navAvatar) navAvatar.textContent = initial;
+    if (navAvatar) navAvatar.innerHTML = prof ? avatarSVG(prof.avatar, 28) : esc(initial);
   }
 
   async function logout() {
@@ -6280,10 +6721,15 @@
     renderProfile();
     await initializeAddons();
     await initializeUserData();
+    ensureProfiles();
     applySubtitleStyle();
+    applyNavLanguage();
+    renderProfile();
     appReady = true;
     updateSidebarCount();
     route();
+    if (!profileOpen) await showProfilePicker(false);
+    finishLoadingScreen();
   }
 
   document.getElementById('search-form').addEventListener('submit', function (event) {
@@ -6331,36 +6777,6 @@
   })();
 
   window.addEventListener('hashchange', route);
-
-  /* Opening logo pita: sekali per sesi, ketuk untuk lewati,
-     suara bila diizinkan browser, kalau ditahan putar bisu. */
-  (function openingOverlay() {
-    var overlay = document.getElementById('opening-overlay');
-    var video = document.getElementById('opening-video');
-    if (!overlay || !video) return;
-    try {
-      if (sessionStorage.getItem('joyplay.openingSeen')) return;
-      sessionStorage.setItem('joyplay.openingSeen', '1');
-    } catch (e) { /* tetap tampilkan */ }
-    overlay.hidden = false;
-    var done = false;
-    function finish() {
-      if (done) return;
-      done = true;
-      overlay.classList.add('fading');
-      setTimeout(function () { overlay.hidden = true; video.pause(); }, 480);
-    }
-    overlay.addEventListener('click', finish);
-    video.addEventListener('ended', finish);
-    video.addEventListener('error', finish);
-    setTimeout(finish, 6500);
-    var p = video.play();
-    if (p && p.catch) p.catch(function () {
-      video.muted = true;
-      var p2 = video.play();
-      if (p2 && p2.catch) p2.catch(finish);
-    });
-  })();
 
   initializeApp();
 })();

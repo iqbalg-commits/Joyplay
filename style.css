@@ -3209,11 +3209,6 @@ body.topbar-solid .topbar::before {
 .top-profile-menu { z-index: 80; }
 
 /* ===== Paritas Android v2.8 (2026-12-25) ===== */
-.opening-overlay{position:fixed;inset:0;z-index:200;background:#000;display:flex;align-items:center;justify-content:center;transition:opacity .45s ease;cursor:pointer}
-.opening-overlay[hidden]{display:none}
-.opening-overlay.fading{opacity:0;pointer-events:none}
-.opening-overlay video{width:100%;height:100%;object-fit:cover}
-.opening-skip{position:absolute;right:18px;bottom:calc(16px + env(safe-area-inset-bottom));color:rgba(255,255,255,.75);font-size:13px;font-weight:600;background:rgba(0,0,0,.45);padding:7px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.25)}
 .mobile-brand-logo{height:19px!important;width:auto}
 .top-brand-logo{height:21px!important;width:auto}
 .spotlight{border-radius:0!important;transform-origin:50% 0}
@@ -3307,3 +3302,47 @@ body.topbar-solid:not(.has-hero) .topbar::before{background:transparent;backdrop
 .pin-input{text-align:center;font-size:22px;letter-spacing:.5em;margin-bottom:12px}
 .pin-submit{width:100%;justify-content:center}
 .addon-catalog-search{margin:4px 0 6px}
+
+/* Paritas Android v3.11: loading logo, profil, Jelajah pill, snap, fluid */
+.loading-overlay{position:fixed;inset:0;z-index:300;background:#050807;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.loading-overlay[hidden]{display:none}
+.loading-logo{width:min(58vw,360px);height:auto;animation:jp-heartbeat 1.15s ease-in-out infinite;will-change:opacity,transform,filter}
+@keyframes jp-heartbeat{0%,100%{opacity:.45;transform:scale(1)}18%{opacity:1;transform:scale(1.035)}32%{opacity:.62;transform:scale(1.01)}48%{opacity:1;transform:scale(1.045)}}
+.loading-overlay.jp-loading-zoom{pointer-events:none;background:transparent;transition:background .68s ease}
+.loading-overlay.jp-loading-zoom .loading-logo{animation:none;transition:transform .68s cubic-bezier(.55,0,.85,.36),opacity .68s ease,filter .68s ease;transform:scale(14);opacity:0;filter:blur(18px)}
+.jp-profile-picker{position:fixed;inset:0;z-index:290;background:linear-gradient(180deg,#062015 0%,#000 72%);display:flex;flex-direction:column;align-items:center;padding:28px 18px 56px;overflow:auto;transition:opacity .26s ease}
+.jp-profile-picker.jp-picker-out{opacity:0}
+.jp-picker-logo{width:min(220px,52vw);margin-top:2vh}
+.jp-picker-title{font-size:clamp(30px,6vw,44px);line-height:1.15;margin:22px 0 34px;text-align:center}
+.jp-picker-grid{display:flex;flex-wrap:wrap;gap:26px;justify-content:center;max-width:760px}
+.jp-picker-item{background:none;border:0;color:#fff;display:flex;flex-direction:column;align-items:center;gap:10px;font:inherit;font-weight:600;cursor:pointer}
+.jp-picker-avatar{width:112px;height:112px;border-radius:50%;border:2px solid #22c55e;display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden;background:#111}
+.jp-picker-avatar .jp-avatar{width:112px;height:112px}
+.jp-picker-avatar.jp-add{font-size:52px;color:#22c55e}
+.jp-lock{position:absolute;right:8px;bottom:8px;font-size:18px}
+.jp-manage-btn{margin-top:auto;padding:12px 34px;border-radius:999px;border:1px solid rgba(255,255,255,.55);background:transparent;color:#fff;font:inherit;font-weight:600;cursor:pointer}
+.jp-fade-item{animation:jp-fade-rise .55s ease both}
+.jp-picker-title{animation-delay:.08s}.jp-manage-btn{animation-delay:.5s}
+@keyframes jp-fade-rise{from{opacity:0;transform:translateY(26px)}to{opacity:1;transform:none}}
+@media (max-height:560px){.jp-picker-logo{width:130px}.jp-picker-title{font-size:26px;margin:10px 0 16px}.jp-picker-avatar,.jp-picker-avatar .jp-avatar{width:72px;height:72px}.jp-profile-picker{padding-bottom:20px}}
+.jp-pin-overlay{position:fixed;inset:0;z-index:310;background:rgba(0,0,0,.78);display:flex;align-items:center;justify-content:center}
+.jp-pin-card{background:#141816;border:1px solid #2b332e;border-radius:22px;padding:28px;width:min(340px,90vw);text-align:center}
+.jp-avatar{border-radius:50%;display:block}
+.nav-profile-avatar .jp-avatar,.profile-avatar .jp-avatar{border:1.5px solid #22c55e}
+.imdb-logo{height:22px;width:auto;border-radius:5px;vertical-align:middle}
+.discover-pills{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0 22px}
+.discover-pill{padding:11px 18px;border-radius:999px;border:1px solid #2e3531;background:#171b19;color:#fff;font:inherit;font-weight:600;cursor:pointer;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.disc-sheet{position:fixed;inset:0;z-index:280;background:rgba(0,0,0,.62);display:flex;align-items:flex-end;justify-content:center}
+.disc-sheet[hidden]{display:none}
+.disc-sheet-card{background:#151917;width:min(640px,100%);max-height:78vh;overflow:auto;border-radius:26px 26px 0 0;padding:24px 22px 34px;animation:jp-sheet-up .28s ease}
+@keyframes jp-sheet-up{from{transform:translateY(60px);opacity:.4}to{transform:none;opacity:1}}
+.disc-sheet-item{display:flex;justify-content:space-between;width:100%;padding:16px 12px;background:none;border:0;color:#fff;font:inherit;font-size:18px;text-align:left;cursor:pointer;border-radius:14px}
+.disc-sheet-item.active{color:#4ade80;background:rgba(34,197,94,.14)}
+.setting-select{max-width:320px;width:100%}
+.jp-snap-fade{animation:jp-snap-fade 1.5s linear forwards;pointer-events:none}
+@keyframes jp-snap-fade{from{-webkit-mask-image:linear-gradient(180deg,transparent 0,#000 0);mask-image:linear-gradient(180deg,transparent 0,#000 0)}to{-webkit-mask-image:linear-gradient(180deg,transparent 100%,#000 112%);mask-image:linear-gradient(180deg,transparent 100%,#000 112%);opacity:.15}}
+.jp-snap-canvas{position:absolute;z-index:260;pointer-events:none}
+.catalog-section,.poster-card,.continue-card{content-visibility:auto;contain-intrinsic-size:auto 320px}
+.poster-row{scroll-behavior:auto;-webkit-overflow-scrolling:touch}
+img{content-visibility:auto}
+@media (prefers-reduced-motion:reduce){.loading-logo,.jp-fade-item{animation:none}}

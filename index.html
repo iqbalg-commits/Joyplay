@@ -9,33 +9,32 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="icon" href="favicon.png" type="image/png">
-  <link rel="stylesheet" href="style.css?v=20261225-40">
+  <link rel="stylesheet" href="style.css?v=20261226-41">
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js" defer></script>
-  <script src="app.js?v=20261225-40" defer></script>
+  <script src="app.js?v=20261226-41" defer></script>
 </head>
 <body>
-  <div id="opening-overlay" class="opening-overlay" hidden>
-    <video id="opening-video" src="opening.mp4" playsinline preload="auto"></video>
-    <span class="opening-skip">Ketuk untuk lewati</span>
+  <div id="loading-overlay" class="loading-overlay" aria-hidden="true">
+    <img class="loading-logo" src="logo.png" alt="">
   </div>
   <div class="shell">
     <aside class="sidebar">
       <nav class="side-nav" aria-label="Navigasi utama">
         <a class="side-link" href="#/" data-nav="home">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.8V21h14V9.8"/><path d="M9.5 21v-5.5h5V21"/></svg>
-          <span>Beranda</span>
+          <span data-i18n="home">Beranda</span>
         </a>
-        <a class="side-link mobile-only" href="#/search" data-nav="search">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
-          <span>Pencarian</span>
+        <a class="side-link mobile-only" href="#/discover" data-nav="discover">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg>
+          <span data-i18n="discover">Jelajah</span>
         </a>
         <a class="side-link" href="#/library" data-nav="library">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.5L5 21V4a1 1 0 0 1 1-1z"/></svg>
-          <span>Pustaka</span>
+          <span data-i18n="library">Pustaka</span>
         </a>
         <a class="side-link mobile-only profile-nav-link" href="#/profile" data-nav="profile">
           <span id="nav-profile-avatar" class="nav-profile-avatar" aria-hidden="true">?</span>
-          <span>Profil</span>
+          <span data-i18n="profile">Profil</span>
         </a>
       </nav>
     </aside>
@@ -48,15 +47,15 @@
         <nav class="top-nav" aria-label="Navigasi utama">
           <a class="top-link" href="#/" data-nav="home">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.8V21h14V9.8"/><path d="M9.5 21v-5.5h5V21"/></svg>
-            <span>Beranda</span>
+            <span data-i18n="home">Beranda</span>
           </a>
           <a class="top-link" href="#/discover" data-nav="discover">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg>
-            <span>Jelajah</span>
+            <span data-i18n="discover">Jelajah</span>
           </a>
           <a class="top-link" href="#/library" data-nav="library">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.5L5 21V4a1 1 0 0 1 1-1z"/></svg>
-            <span>Pustaka</span>
+            <span data-i18n="library">Pustaka</span>
           </a>
         </nav>
         <form id="search-form" class="search-form" role="search">
@@ -83,11 +82,11 @@
             </a>
             <a class="top-profile-item" href="#/settings" data-nav="settings" role="menuitem">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.51 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.24.6.86 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/></svg>
-              <span>Pengaturan</span>
+              <span data-i18n="settings">Pengaturan</span>
             </a>
             <button id="logout-button" class="top-profile-item top-profile-logout" type="button" data-logout role="menuitem" hidden>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>
-              <span>Keluar</span>
+              <span data-i18n="logout">Keluar</span>
             </button>
           </div>
         </div>
