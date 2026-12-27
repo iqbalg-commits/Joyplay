@@ -1,7 +1,7 @@
 /* Joyplay — hitam dengan aksen hijau, layout katalog ala aplikasi media */
 
 :root {
-  --bg: #000000;
+  --bg: #050706;
   --panel: #141414;
   --panel-2: #1a1a1a;
   --panel-3: #242424;
@@ -658,7 +658,7 @@ select.text-input { width: auto; }
 .detail-hero-shade {
   position: absolute;
   inset: 0;
-  background: linear-gradient(to top, var(--bg) 4%, rgba(0, 0, 0, 0.55) 55%, rgba(0, 0, 0, 0.2));
+  background: linear-gradient(to top, var(--bg) 4%, rgba(5, 7, 6, 0.55) 55%, rgba(5, 7, 6, 0.2));
 }
 .detail-hero-inner {
   position: relative;
@@ -1057,7 +1057,7 @@ body.player-mode .app { padding: 0; max-width: none; }
 .spotlight-shade {
   position: absolute;
   inset: 0;
-  background: linear-gradient(to top, rgba(0, 0, 0, 0.96) 8%, rgba(0, 0, 0, 0.45) 55%, rgba(0, 0, 0, 0.12));
+  background: linear-gradient(to top, var(--bg) 8%, rgba(5, 7, 6, 0.45) 55%, rgba(5, 7, 6, 0.12));
 }
 .spotlight-inner {
   position: relative;
@@ -3345,7 +3345,7 @@ img{content-visibility:auto}
 /* Header backdrop Pilih Server: ringkas, foto kecil saja */
 .server-backdrop{position:relative;height:190px;border-radius:18px;overflow:hidden;margin-bottom:14px;background:#101613}
 .server-backdrop img{width:100%;height:100%;object-fit:cover;display:block}
-.server-backdrop-shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.25),transparent 40%,#000)}
+.server-backdrop-shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(5,7,6,.25),transparent 40%,var(--bg))}
 .server-backdrop-text{position:absolute;left:16px;right:16px;bottom:12px}
 .server-backdrop-se{color:#4ade80;font-weight:700;margin:0 0 2px}
 .server-backdrop-title{color:#fff;font-size:26px;line-height:1.15;margin:0}
@@ -3364,9 +3364,9 @@ img{content-visibility:auto}
 @media (max-width:480px){.pin-change-form{max-width:none}.pin-dot{width:22px;height:22px;flex:none}}
 
 /* Detail ala Android v3.21-v3.23 + rapih semua rasio */
-.detail-hero{background:#000}
+.detail-hero{background:var(--bg)}
 .detail-backdrop{opacity:1;will-change:transform}
-.detail-hero-shade{background:linear-gradient(to top,#000 0,#000 16%,rgba(0,0,0,.55) 48%,rgba(0,0,0,.08) 82%)}
+.detail-hero-shade{background:linear-gradient(to top,var(--bg) 0,var(--bg) 16%,rgba(5,7,6,.55) 48%,rgba(5,7,6,.08) 82%)}
 .detail-hero-inner{flex-direction:column;align-items:center;text-align:center;padding-top:min(46vh,420px)}
 .detail-logo{max-width:min(620px,86vw);max-height:150px;object-fit:contain;filter:drop-shadow(0 8px 24px rgba(0,0,0,.65))}
 .detail-genres{color:#d4d4d4;font-weight:600;margin:14px 0 0}
@@ -3427,3 +3427,10 @@ img{content-visibility:auto}
 @media (max-width:640px){
   .detail-hero-inner{padding-top:calc(38vh + 68px)}
 }
+
+/* Gradasi reverse di bawah hero: hitam 100% -> 0% menyatu ke latar */
+.detail-hero,.spotlight{position:relative}
+.detail-hero::after,.spotlight::after{content:"";position:absolute;left:0;right:0;top:100%;height:64px;background:linear-gradient(to bottom,var(--bg),rgba(5,7,6,0));pointer-events:none;z-index:2}
+.trailer-open-yt{display:block;text-align:center;padding:10px;color:var(--accent);font-weight:700}
+.detail-hero,.spotlight{overflow:visible}
+.detail-backdrop,.spotlight-bg{clip-path:inset(0)}
