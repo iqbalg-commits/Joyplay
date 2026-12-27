@@ -5848,15 +5848,18 @@
           'Hanya yang tahu PIN ini yang bisa membuka dan mengubahnya.'
         : 'Pengaturan add-on terkunci. Masukkan PIN 4 angka untuk membuka.') +
       '</p>' +
-      '<form id="pin-form">' + pinDotsHTML('pin-value') +
+      '<form id="pin-form" class="pin-form">' +
+      (create ? '<div class="pin-field"><p class="pin-field-label">PIN baru</p>' : '<div class="pin-field pin-field-center">') +
+      pinDotsHTML('pin-value') +
       '<input class="pin-hidden-input" id="pin-value" type="password" ' +
       'inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" ' +
-      'aria-label="PIN 4 angka" required>' +
+      'aria-label="PIN 4 angka" required></div>' +
       (create
-        ? '<p class="page-sub">Ulangi PIN</p>' + pinDotsHTML('pin-confirm') +
+        ? '<div class="pin-field"><p class="pin-field-label">Ulangi PIN</p>' +
+          pinDotsHTML('pin-confirm') +
           '<input class="pin-hidden-input" id="pin-confirm" type="password" ' +
           'inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" ' +
-          'aria-label="Ulangi PIN" required>'
+          'aria-label="Ulangi PIN" required></div>'
         : '') +
       '<p class="form-status" id="pin-status" role="status" aria-live="polite"></p>' +
       '</form></div></section>';
@@ -5925,17 +5928,20 @@
       esc(syncStatusText()) + '</p>' +
       '<section class="addon-form-card"><h2>Kunci PIN</h2>' +
       '<p>Pengaturan add-on terkunci PIN 4 angka.</p>' +
-      '<form class="addon-form" id="pin-change-form">' +
-      '<p class="page-sub">PIN saat ini</p>' + pinDotsHTML('pin-current') +
+      '<form class="pin-change-form" id="pin-change-form">' +
+      '<div class="pin-field"><p class="pin-field-label">PIN saat ini</p>' +
+      pinDotsHTML('pin-current') +
       '<input class="pin-hidden-input" id="pin-current" type="password" inputmode="numeric" ' +
-      'pattern="[0-9]{4}" maxlength="4" aria-label="PIN saat ini" required>' +
-      '<p class="page-sub">PIN baru</p>' + pinDotsHTML('pin-new') +
+      'pattern="[0-9]{4}" maxlength="4" aria-label="PIN saat ini" required></div>' +
+      '<div class="pin-field"><p class="pin-field-label">PIN baru</p>' +
+      pinDotsHTML('pin-new') +
       '<input class="pin-hidden-input" id="pin-new" type="password" inputmode="numeric" ' +
-      'pattern="[0-9]{4}" maxlength="4" aria-label="PIN baru" required>' +
-      '<p class="page-sub">Ulangi PIN baru</p>' + pinDotsHTML('pin-new-confirm') +
+      'pattern="[0-9]{4}" maxlength="4" aria-label="PIN baru" required></div>' +
+      '<div class="pin-field"><p class="pin-field-label">Ulangi PIN baru</p>' +
+      pinDotsHTML('pin-new-confirm') +
       '<input class="pin-hidden-input" id="pin-new-confirm" type="password" inputmode="numeric" ' +
-      'pattern="[0-9]{4}" maxlength="4" aria-label="Ulangi PIN baru" required>' +
-      '<button type="submit" class="btn">Ganti PIN</button></form>' +
+      'pattern="[0-9]{4}" maxlength="4" aria-label="Ulangi PIN baru" required></div>' +
+      '<button type="submit" class="btn pin-change-submit">Ganti PIN</button></form>' +
       '<p class="form-status" id="pin-change-status" role="status" aria-live="polite"></p></section>' +
       '<section class="addon-form-card">' +
       '<h2>Pasang add-on</h2>' +

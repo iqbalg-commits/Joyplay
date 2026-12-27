@@ -3410,3 +3410,15 @@ img{content-visibility:auto}
 .server-backdrop-title{color:#fff;font-size:26px;line-height:1.15;margin:0}
 .server-backdrop-series{color:#c9d1cb;margin:2px 0 0}
 .server-resume-pill{display:inline-block;margin-top:10px;background:rgba(24,32,28,.92);color:#fff;border-radius:999px;padding:7px 14px;font-weight:600}
+
+/* PIN rapi: label di atas tiap baris titik, tidak ikut flex addon-form */
+.pin-change-form,.pin-form{display:flex;flex-direction:column;gap:18px;align-items:stretch;max-width:360px}
+.pin-field{display:flex;flex-direction:column;align-items:flex-start;gap:2px;position:relative}
+.pin-field-label{margin:0!important;font-size:14px;color:var(--muted);line-height:1.35}
+.pin-field .pin-dots{justify-content:flex-start;padding:8px 2px 2px}
+.pin-field-center{align-items:center}
+.pin-field-center .pin-dots{justify-content:center}
+.pin-change-submit{width:100%;justify-content:center;margin-top:2px}
+.pin-card .pin-form{max-width:none}
+.jp-pin-card .pin-dots{justify-content:center}
+@media (max-width:480px){.pin-change-form{max-width:none}.pin-dot{width:22px;height:22px;flex:none}}
