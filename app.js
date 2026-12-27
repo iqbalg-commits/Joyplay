@@ -6592,10 +6592,80 @@
         refreshPreview();
       });
     }
+
+    // Pengaturan Pusat: terkunci password admin, cek semua login + kick.
+    var central = document.createElement('section');
+    central.className = 'settings-card';
+    central.innerHTML = '<h2 class="section-title">Pengaturan Pusat</h2>' +
+      '<p class="setting-desc">Cek perangkat dan siapa saja yang login, keluarkan dari jauh.</p>' +
+      '<div id="central-body"><form id="central-form" style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap">' +
+      '<input type="password" id="central-password" class="text-input" placeholder="Password Pengaturan Pusat" autocomplete="current-password" style="flex:1;min-width:200px">' +
+      '<button type="submit" class="btn">Buka</button></form>' +
+      '<p class="setting-desc" id="central-error"></p></div>';
+    app.appendChild(central);
+    var centralForm = document.getElementById('central-form');
+    if (centralForm) centralForm.addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      var pw = document.getElementById('central-password').value;
+      var err = document.getElementById('central-error');
+      try {
+        var res = await fetch('/api/admin', { method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ password: pw }) });
+        var data = await res.json().catch(function () { return {}; });
+        if (!res.ok) { err.textContent = data.error || 'Password salah.'; return; }
+        var body = document.getElementById('central-body');
+        body.innerHTML = '<div id="central-sessions"><p class="setting-desc">Memuat…</p></div>';
+        loadSessionsInto(document.getElementById('central-sessions'), true);
+      } catch (e) { err.textContent = 'Gagal membuka Pengaturan Pusat.'; }
+    });
+
     refreshPreview();
   }
 
   /* ---------------- View: Akun ---------------- */
+
+
+  /* ---- Sesi login & Pengaturan Pusat ---- */
+  function fmtTime(ts) {
+    if (!ts) return '-';
+    try { return new Date(ts).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); }
+    catch (e) { return '-'; }
+  }
+  function sessionRowHTML(s, showUser) {
+    return '<div class="setting-row"><span class="setting-text">' +
+      '<span class="setting-label">' + esc(s.device || 'Perangkat') +
+      (showUser ? ' · ' + esc(s.username || '') : '') +
+      (s.current ? ' <span style="color:#22c55e">(perangkat ini)</span>' : '') + '</span>' +
+      '<span class="setting-desc">Login ' + fmtTime(s.loginAt) +
+      ' · Terakhir aktif ' + fmtTime(s.lastActive) + '</span></span>' +
+      (s.current ? '' : '<button type="button" class="btn" data-kick="' + esc(s.sid) + '">Keluarkan</button>') +
+      '</div>';
+  }
+  async function loadSessionsInto(el, admin) {
+    try {
+      var res = await fetch(admin ? '/api/admin' : '/api/sessions');
+      var data = await res.json().catch(function () { return {}; });
+      if (!res.ok) { el.innerHTML = '<p class="setting-desc">' + esc(data.error || 'Gagal memuat sesi.') + '</p>'; return data; }
+      el.innerHTML = data.sessions.length
+        ? data.sessions.map(function (s) { return sessionRowHTML(s, admin); }).join('')
+        : '<p class="setting-desc">Belum ada sesi tercatat. Sesi tercatat mulai login berikutnya.</p>';
+      el.querySelectorAll('[data-kick]').forEach(function (btn) {
+        btn.addEventListener('click', async function () {
+          btn.disabled = true;
+          await fetch(admin ? '/api/admin' : '/api/sessions', {
+            method: 'DELETE', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sid: btn.getAttribute('data-kick') }),
+          }).catch(function () {});
+          loadSessionsInto(el, admin);
+        });
+      });
+      return data;
+    } catch (e) {
+      el.innerHTML = '<p class="setting-desc">Gagal memuat sesi.</p>';
+      return {};
+    }
+  }
 
   function viewAccount() {
     ++renderSeq;
@@ -6649,8 +6719,14 @@
         '<span class="profile-menu-icon">' + logoutIcon + '</span>' +
         '<span class="profile-menu-copy"><strong>Keluar</strong>' +
         '<small>Keluar dari akun ini</small></span>' + chevron + '</button>') +
-      '</nav></section>';
+      '</nav>' +
+      (guestMode ? '' :
+        '<section class="settings-card" style="margin-top:18px"><h2 class="section-title">Perangkat yang login</h2>' +
+        '<div id="account-sessions"><p class="setting-desc">Memuat…</p></div></section>') +
+      '</section>';
 
+    var sessEl = document.getElementById('account-sessions');
+    if (sessEl) loadSessionsInto(sessEl, false);
     var logoutBtn = app.querySelector('[data-logout]');
     if (logoutBtn) logoutBtn.addEventListener('click', logout);
   }

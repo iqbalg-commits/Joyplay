@@ -1,5 +1,6 @@
 // api/me.js — identitas profil dari cookie sesi, atau mode terbuka bila env belum diset.
-const { getAuthConfig, getSessionUsername, sendJson } = require('./_auth');
+const { getAuthConfig, getSession, sendJson } = require('./_auth');
+const { touchSession, isRevoked } = require('./_sessions');
 
 module.exports = async (req, res) => {
   if (req.method !== 'GET') {
@@ -20,7 +21,13 @@ module.exports = async (req, res) => {
     return;
   }
 
-  const username = getSessionUsername(req, config);
+  const session = getSession(req, config);
+  const username = session ? session.username : null;
+  if (session && session.sid && await isRevoked(session.sid)) {
+    sendJson(res, 401, { username: null, error: 'Sesi dikeluarkan dari perangkat lain.' });
+    return;
+  }
+  if (session && session.sid) touchSession(session.sid);
   if (!username) {
     sendJson(res, 401, { username: null, error: 'Silakan masuk terlebih dahulu.' });
     return;

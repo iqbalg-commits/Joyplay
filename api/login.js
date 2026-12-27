@@ -8,6 +8,8 @@ const {
   readJsonBody,
   sendJson,
 } = require('./_auth');
+const crypto = require('crypto');
+const { recordSession, deviceFromUa } = require('./_sessions');
 
 module.exports = async (req, res) => {
   if (req.method !== 'POST') {
@@ -51,7 +53,16 @@ module.exports = async (req, res) => {
     return;
   }
 
-  const token = createSessionToken(username, config.raw);
+  const sid = crypto.randomBytes(16).toString('hex');
+  const now = Date.now();
+  await recordSession(sid, {
+    username,
+    device: String(body.device || '').slice(0, 80) || deviceFromUa(req.headers['user-agent']),
+    platform: String(body.platform || '').slice(0, 40) || 'web',
+    loginAt: now,
+    lastActive: now,
+  });
+  const token = createSessionToken(username, config.raw, sid);
   res.setHeader('Set-Cookie', sessionCookie(token));
   sendJson(res, 200, { ok: true, username });
 };

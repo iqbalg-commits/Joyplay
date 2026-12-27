@@ -85,6 +85,8 @@ async function verifySessionToken(token, auth) {
   const parts = token.split('.');
   if (parts.length < 3) return null;
   const signatureText = parts.pop();
+  let sid = '';
+  if (parts.length >= 3) sid = parts.pop();
   const expiryText = parts.pop();
   const encodedUsername = parts.join('.');
   if (!encodedUsername || !/^\d+$/.test(expiryText) || !signatureText) return null;
@@ -117,14 +119,15 @@ async function verifySessionToken(token, auth) {
     false,
     ['verify'],
   );
-  const payload = 'v1.' + encodedUsername + '.' + expiryText;
+  const payload = sid ? 'v2.' + encodedUsername + '.' + expiryText + '.' + sid
+    : 'v1.' + encodedUsername + '.' + expiryText;
   const valid = await crypto.subtle.verify(
     'HMAC',
     key,
     signature,
     encoder.encode(payload),
   );
-  return valid ? username : null;
+  return valid ? { username, sid } : null;
 }
 
 function unauthorizedJson() {
@@ -145,11 +148,47 @@ export default async function middleware(request) {
   if (PUBLIC_PATHS.has(url.pathname)) return undefined;
 
   const cookies = parseCookies(request);
-  const username = await verifySessionToken(cookies[COOKIE_NAME], auth);
-  if (username) return undefined;
+  const session = await verifySessionToken(cookies[COOKIE_NAME], auth);
+  if (session) {
+    if (session.sid && await isRevoked(session.sid)) {
+      // Sesi dikeluarkan dari jauh: tolak seperti belum login.
+    } else {
+      return undefined;
+    }
+  }
 
   if (url.pathname.startsWith('/api/')) return unauthorizedJson();
 
   const loginUrl = new URL('/login.html', request.url);
   return Response.redirect(loginUrl, 302);
+}
+
+
+// Cek sesi dikeluarkan (kick) di KV; gagal KV = fail-open agar tidak terkunci total.
+const revokedCache = new Map();
+async function isRevoked(sid) {
+  const hit = revokedCache.get(sid);
+  if (hit && Date.now() - hit.at < 30000) return hit.value;
+  let url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || '';
+  let token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || '';
+  if (!url || !token) {
+    for (const key of Object.keys(process.env)) {
+      const m = key.match(/^(.*_)KV_REST_API_URL$/);
+      if (m && process.env[key] && process.env[m[1] + 'KV_REST_API_TOKEN']) {
+        url = process.env[key]; token = process.env[m[1] + 'KV_REST_API_TOKEN']; break;
+      }
+    }
+  }
+  if (!url || !token) return false;
+  try {
+    const res = await fetch(url.replace(/\/+$/, ''), {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: JSON.stringify(['SISMEMBER', 'joyplay:sessions:revoked', sid]),
+    });
+    const data = await res.json().catch(() => null);
+    const value = !!(data && data.result === 1);
+    revokedCache.set(sid, { value, at: Date.now() });
+    return value;
+  } catch (e) { return false; }
 }

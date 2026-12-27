@@ -80,11 +80,12 @@ function signPayload(payload, rawUsers) {
   return crypto.createHmac('sha256', deriveKey(rawUsers)).update(payload).digest('base64url');
 }
 
-function createSessionToken(username, rawUsers, nowSeconds) {
+function createSessionToken(username, rawUsers, sid) {
   const normalized = normalizeUsername(username);
-  const expiry = Math.floor(nowSeconds || Date.now() / 1000) + SESSION_MAX_AGE;
-  const payload = 'v1.' + encodeURIComponent(normalized) + '.' + expiry;
-  return encodeURIComponent(normalized) + '.' + expiry + '.' + signPayload(payload, rawUsers);
+  const expiry = Math.floor(Date.now() / 1000) + SESSION_MAX_AGE;
+  const sessionId = String(sid || '');
+  const payload = 'v2.' + encodeURIComponent(normalized) + '.' + expiry + '.' + sessionId;
+  return encodeURIComponent(normalized) + '.' + expiry + '.' + sessionId + '.' + signPayload(payload, rawUsers);
 }
 
 function parseCookies(req) {
@@ -108,6 +109,8 @@ function verifySessionToken(token, config, nowSeconds) {
   const parts = token.split('.');
   if (parts.length < 3) return null;
   const signature = parts.pop();
+  let sid = '';
+  if (parts.length >= 3) sid = parts.pop();
   const expiryText = parts.pop();
   const encodedUsername = parts.join('.');
   if (!encodedUsername || !/^\d+$/.test(expiryText) || !signature) return null;
@@ -125,17 +128,24 @@ function verifySessionToken(token, config, nowSeconds) {
   if (!username || encodeURIComponent(username) !== encodedUsername) return null;
   if (!Object.prototype.hasOwnProperty.call(config.users, username)) return null;
 
-  const payload = 'v1.' + encodedUsername + '.' + expiryText;
+  const payload = sid
+    ? 'v2.' + encodedUsername + '.' + expiryText + '.' + sid
+    : 'v1.' + encodedUsername + '.' + expiryText;
   const expected = Buffer.from(signPayload(payload, config.raw), 'utf8');
   const actual = Buffer.from(signature, 'utf8');
   if (!timingSafeEqualBuffers(expected, actual)) return null;
 
-  return username;
+  return { username, sid };
+}
+
+function getSession(req, config) {
+  const cookies = parseCookies(req);
+  return verifySessionToken(cookies[COOKIE_NAME], config || getAuthConfig());
 }
 
 function getSessionUsername(req, config) {
-  const cookies = parseCookies(req);
-  return verifySessionToken(cookies[COOKIE_NAME], config || getAuthConfig());
+  const session = getSession(req, config);
+  return session ? session.username : null;
 }
 
 function sessionCookie(token) {
@@ -181,6 +191,8 @@ module.exports = {
   verifySessionToken,
   parseCookies,
   getSessionUsername,
+  getSession,
+  signPayload,
   sessionCookie,
   clearedSessionCookie,
   readJsonBody,
