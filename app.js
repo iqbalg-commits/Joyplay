@@ -7041,8 +7041,12 @@
     appReady = true;
     updateSidebarCount();
     route();
-    if (!profileOpen) await showProfilePicker(false);
-    finishLoadingScreen();
+    // Overlay loading (z-index 300) berada di atas picker profil (290),
+    // jadi picker tidak boleh ditunggu sebelum overlay ditutup:
+    // keduanya akan saling menunggu dan layar nyangkut di logo.
+    var pickerPromise = !profileOpen ? showProfilePicker(false) : Promise.resolve();
+    await finishLoadingScreen();
+    await pickerPromise;
   }
 
   document.getElementById('search-form').addEventListener('submit', function (event) {
