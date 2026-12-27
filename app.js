@@ -3463,9 +3463,9 @@
         pop.innerHTML = '<div class="trailer-popup-card"><div class="trailer-popup-head">' +
           '<strong>Trailer</strong><span>' + esc(t.name) + '</span>' +
           '<button type="button" aria-label="Tutup">\u00D7</button></div>' +
-          '<iframe src="https://www.youtube.com/embed/' + esc(yt) +
+          '<iframe src="https://www.youtube-nocookie.com/embed/' + esc(yt) +
           '?autoplay=1&rel=0&playsinline=1&origin=' + encodeURIComponent(location.origin) + '" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>' +
-          '<a class="trailer-open-yt" href="https://www.youtube.com/watch?v=' + esc(yt) + '" target="_blank" rel="noopener">Buka di YouTube</a></div>';
+          '<a class="trailer-open-yt" href="https://www.youtube.com/watch?v=' + esc(yt) + '" target="_blank" rel="noopener">▶ Buka di YouTube</a></div>';
         pop.addEventListener('click', function (e) {
           if (e.target === pop || e.target.tagName === 'BUTTON') pop.remove();
         });

@@ -3434,3 +3434,5 @@ img{content-visibility:auto}
 .trailer-open-yt{display:block;text-align:center;padding:10px;color:var(--accent);font-weight:700}
 .detail-hero,.spotlight{overflow:visible}
 .detail-backdrop,.spotlight-bg{clip-path:inset(0)}
+
+.trailer-open-yt{display:block;margin-top:12px;text-align:center;background:#22c55e;color:#04150a;font-weight:800;padding:14px;border-radius:999px;text-decoration:none}
