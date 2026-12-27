@@ -6774,8 +6774,8 @@
   // tanpa hero selalu hitam blur.
   var topbarTicking = false;
   function updateTopbar() {
-    var hero = document.getElementById('spotlight');
-    var hasHero = !!(hero && !hero.hidden && hero.offsetHeight > 0);
+    var hero = document.querySelector('#spotlight:not([hidden]), .detail-hero');
+    var hasHero = !!(hero && hero.offsetHeight > 0);
     document.body.classList.toggle('has-hero', hasHero);
     // Bar hitam blur hanya muncul setelah halaman di-scroll;
     // di paling atas selalu transparan tanpa bar (ala Idlix).

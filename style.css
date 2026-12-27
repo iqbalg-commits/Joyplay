@@ -3407,3 +3407,23 @@ img{content-visibility:auto}
 .detail-meta-line .rating{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 .detail-meta-line .imdb-logo{height:18px;width:auto;display:block}
 .spotlight-badges .rating,.spotlight-meta .rating{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+
+/* Poster hero/detail mentok atas 2026-12-27: full-bleed ke tepi atas
+   layar desktop + HP, tanpa pita hitam; bubble bar melayang
+   menimpa poster (topbar fixed transparan, pill nav di atasnya).
+   Isi hero digeser turun setinggi celah lama supaya logo/tombol
+   tetap di posisi yang sama, posternya saja yang memanjang ke atas. */
+.app:has(> .detail-hero),
+.app:has(> .spotlight:not([hidden])){padding-top:0}
+.app:has(> .detail-hero) > .detail-hero,
+.app:has(> .spotlight:not([hidden])) > .spotlight{margin-top:0}
+@media (min-width:861px){
+  .detail-hero-inner{padding-top:calc(min(46vh,420px) + 58px)}
+}
+@media (max-width:860px){
+  .app:has(> .spotlight:not([hidden])) > .spotlight{margin-top:0}
+  .detail-hero-inner{padding-top:calc(min(46vh,420px) + 68px)}
+}
+@media (max-width:640px){
+  .detail-hero-inner{padding-top:calc(38vh + 68px)}
+}
