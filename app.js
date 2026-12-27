@@ -144,11 +144,74 @@
     return resourcesOf(addon.manifest).some(function (r) {
       if (r.name !== resource) return false;
       if (type && r.types && r.types.length && r.types.indexOf(type) === -1) return false;
-      if (id && r.idPrefixes && r.idPrefixes.length) {
-        return r.idPrefixes.some(function (p) { return id.indexOf(p) === 0; });
-      }
+      // JANGAN difilter sama sekali: idPrefixes tidak mengeluarkan
+      // add-on (katalog tmdb: tetap menanyakan add-on ber-prefix tt
+      // dengan varian id IMDb, lihat candidateVideoIds).
       return true;
     });
+  }
+
+
+  /* Varian id untuk add-on stream/subtitle: katalog AIOMetadata
+     memakai id tmdb:, add-on stream/subtitle mengharapkan tt...
+     Tanpa konversi mereka tersaring/menjawab sedikit (S0E0). */
+  var imdbIdCache = {};
+  function imdbIdOfMeta(meta) {
+    if (!meta) return null;
+    var raw = meta.imdb_id || meta.imdbId || meta.imdbID ||
+      (meta.behaviorHints && meta.behaviorHints.defaultVideoId) || '';
+    var m = /tt\d+/.exec(String(raw));
+    if (m) return m[0];
+    if (meta.id && String(meta.id).indexOf('tt') === 0) {
+      return String(meta.id).split(':')[0];
+    }
+    return null;
+  }
+  async function resolveImdbId(type, videoId, meta) {
+    var root = String(videoId || '').split(':').slice(0, -2).join(':') ||
+      String(videoId || '');
+    if (String(videoId).indexOf('tt') === 0) return String(videoId).split(':')[0];
+    var fromMeta = imdbIdOfMeta(meta);
+    if (fromMeta) return fromMeta;
+    var metaId = (meta && meta.id) || root;
+    if (imdbIdCache[metaId] !== undefined) return imdbIdCache[metaId];
+    var found = null;
+    var providers = addons.filter(function (a) { return supports(a, 'meta', type, metaId); });
+    for (var i = 0; i < providers.length && !found; i++) {
+      try {
+        var data = await fetchJSON(baseOf(providers[i].manifestUrl) +
+          '/meta/' + type + '/' + encodeURIComponent(metaId) + '.json');
+        found = imdbIdOfMeta(data && data.meta);
+      } catch (e) { /* coba add-on berikutnya */ }
+    }
+    imdbIdCache[metaId] = found;
+    return found;
+  }
+  async function candidateVideoIds(type, videoId, meta, episode) {
+    var ids = [videoId];
+    var imdb = await resolveImdbId(type, videoId, meta);
+    if (imdb) {
+      var parts = String(videoId).split(':');
+      var season = episode && episode.season != null ? episode.season
+        : Number(parts[parts.length - 2]);
+      var ep = episode && episode.episode != null ? episode.episode
+        : Number(parts[parts.length - 1]);
+      var variant = (type === 'series' && season > 0 && ep > 0)
+        ? imdb + ':' + season + ':' + ep : imdb;
+      if (ids.indexOf(variant) === -1) ids.push(variant);
+    }
+    return ids;
+  }
+  async function fetchAllIds(addon, resource, type, ids) {
+    var out = [];
+    await Promise.all(ids.map(function (id) {
+      return fetchJSON(baseOf(addon.manifestUrl) + '/' + resource + '/' +
+        type + '/' + encodeURIComponent(id) + '.json')
+        .then(function (data) {
+          ((data && data[resource]) || []).forEach(function (item) { out.push(item); });
+        }).catch(function () { /* varian ini kosong/gagal */ });
+    }));
+    return out;
   }
 
   /* ---------------- Storage per profil + sinkron akun ---------------- */
@@ -774,7 +837,7 @@
   }
 
   function onlyPlayableEnabled() {
-    return settings().onlyPlayableStreams !== false;
+    return false; // semua server tampil, jangan difilter sama sekali
   }
 
   // caps opsional untuk pengujian: { hevc, ac3, eac3, dts } boolean.
@@ -1187,7 +1250,8 @@
       name: meta.name || 'Tanpa judul',
       poster: meta.poster || '',
       background: meta.background || '',
-      year: meta.releaseInfo || meta.year || ''
+      year: meta.releaseInfo || meta.year || '',
+      imdb_id: imdbIdOfMeta(meta) || ''
     };
   }
 
@@ -1597,13 +1661,15 @@
     var providers = addons.filter(function (a) {
       return supports(a, 'stream', opts.type, opts.videoId);
     });
-    var results = await Promise.all(providers.map(function (addon) {
-      return fetchJSON(baseOf(addon.manifestUrl) + '/stream/' + opts.type +
-        '/' + opts.videoId + '.json')
-        .then(function (data) {
-          return { addon: addon, streams: ((data && data.streams) || [])
-            .filter(function (st) { return st && st.url; }) };
-        }).catch(function () { return { addon: addon, streams: [] }; });
+    var queryIds = await candidateVideoIds(opts.type, opts.videoId, opts.meta, opts.episode);
+    var results = await Promise.all(providers.map(async function (addon) {
+      var streams = await fetchAllIds(addon, 'stream', opts.type, queryIds);
+      var seen = {};
+      return { addon: addon, streams: streams.filter(function (st) {
+        if (!st || !st.url) return false;
+        var k = st.url + '|' + (st.name || '') + '|' + (st.title || st.description || '');
+        if (seen[k]) return false; seen[k] = true; return true;
+      }) };
     }));
     var candidates = [];
     results.forEach(function (r) {
@@ -3082,8 +3148,26 @@
       return;
     }
     var state = serverPickerState;
+    var backdrop = (state.meta && (state.meta.background || state.meta.poster)) || '';
+    var ep = state.episode;
     app.innerHTML =
       '<section class="server-picker">' +
+      (backdrop
+        ? '<div class="server-backdrop"><img src="' + esc(backdrop) + '" alt="" ' +
+          'loading="lazy" decoding="async" onerror="this.parentNode.remove()">' +
+          '<div class="server-backdrop-shade"></div>' +
+          '<div class="server-backdrop-text">' +
+          (ep && ep.season != null
+            ? '<p class="server-backdrop-se">S' + ep.season + ' E' + ep.episode + '</p>' : '') +
+          '<h1 class="server-backdrop-title">' +
+          esc((ep && ep.title) || state.heading) + '</h1>' +
+          (ep && ep.title
+            ? '<p class="server-backdrop-series">' + esc(state.heading) + '</p>' : '') +
+          (state.resumeAt > 5
+            ? '<span class="server-resume-pill">\u25B6 Lanjutkan dari ' +
+              formatClock(state.resumeAt) + '</span>' : '') +
+          '</div></div>'
+        : '') +
       '<button type="button" class="btn server-back" id="server-back">' +
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg>' +
       (state.backHash === '#/library' ? 'Kembali ke Pustaka' : 'Kembali ke Detail') + '</button>' +
@@ -3093,26 +3177,12 @@
         ? '<p class="server-subtitle">' + esc(state.subheading) + '</p>'
         : '') +
       '<p class="page-sub">Pilih server untuk mulai memutar.</p>' +
-      '<div class="server-filter" id="server-filter">' +
-      '<label class="setting-row setting-switch-row server-filter-row" for="only-playable-streams">' +
-      '<span class="setting-text"><span class="setting-label">Hanya yang bisa diputar di browser</span>' +
-      '<span class="setting-desc" id="server-filter-desc">' +
-      'Server HLS dan file yang ramah browser saja yang ditampilkan.</span></span>' +
-      '<input type="checkbox" class="switch-input" id="only-playable-streams"' +
-      (onlyPlayableEnabled() ? ' checked' : '') + '>' +
-      '<span class="switch" aria-hidden="true"></span></label>' +
-      '<p class="server-filter-notice" id="server-filter-notice" hidden></p>' +
-      '</div>' +
       '<div id="source-chips" class="source-chips"></div>' +
       '<p id="server-loading-note" class="server-loading-note" hidden></p>' +
       '<div id="streams" class="server-streams"></div>' +
       '</section>';
     document.getElementById('server-back').addEventListener('click', function () {
       location.hash = state.backHash;
-    });
-    document.getElementById('only-playable-streams').addEventListener('change', function (event) {
-      updateSettings({ onlyPlayableStreams: event.target.checked });
-      renderStreamGroups();
     });
     loadStreams(state.type, state.videoId, {
       title: state.title,
@@ -3439,13 +3509,20 @@
     }
     renderStreamGroups();
 
+    candidateVideoIds(type, videoId,
+      picker && picker.meta, picker && picker.episode).then(function (queryIds) {
     providers.forEach(function (addon, i) {
-      var url = baseOf(addon.manifestUrl) + '/stream/' + type + '/' + videoId + '.json';
-      fetchJSON(url).then(function (data) {
+      fetchAllIds(addon, 'stream', type, queryIds).then(function (streams) {
         if (mySeq !== streamsSeq || viewSeq !== renderSeq) return;
+        var seen = {};
+        streams = streams.filter(function (st) {
+          if (!st) return false;
+          var k = (st.url || st.infoHash || st.externalUrl || '') + '|' +
+            (st.name || '') + '|' + (st.title || st.description || '');
+          if (seen[k]) return false; seen[k] = true; return true;
+        });
         if (picker && picker.streamCache && picker.streamCache.groups[i]) {
-          picker.streamCache.groups[i].streams =
-            sortStreamsByAudio((data && data.streams) || []);
+          picker.streamCache.groups[i].streams = sortStreamsByAudio(streams);
           picker.streamCache.groups[i].loading = false;
         }
         renderStreamGroups();
@@ -3458,6 +3535,7 @@
         }
         renderStreamGroups();
       });
+    });
     });
   }
 
@@ -5386,10 +5464,11 @@
     }
 
     var all = [];
+    var subIds = await candidateVideoIds(type, videoId,
+      playerState.meta, playerState.episode);
     await Promise.all(providers.map(function (addon) {
-      var url = baseOf(addon.manifestUrl) + '/subtitles/' + type + '/' + videoId + '.json';
-      return fetchJSON(url).then(function (data) {
-        ((data && data.subtitles) || []).forEach(function (s) {
+      return fetchAllIds(addon, 'subtitles', type, subIds).then(function (subs) {
+        subs.forEach(function (s) {
           if (s && s.url) {
             all.push({
               url: s.url,
@@ -5398,7 +5477,7 @@
             });
           }
         });
-      }).catch(function () { /* add-on subtitle ini dilewati */ });
+      });
     }));
     if (seq !== renderSeq) return;
 
