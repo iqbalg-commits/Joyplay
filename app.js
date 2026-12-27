@@ -5678,6 +5678,25 @@
     catch (e) { return null; }
   }
 
+  function pinDotsHTML(id) {
+    return '<div class="pin-dots" data-pin-dots="' + id + '" aria-hidden="true">' +
+      '<span class="pin-dot current"></span><span class="pin-dot"></span>' +
+      '<span class="pin-dot"></span><span class="pin-dot"></span></div>';
+  }
+  function bindPinDots(input) {
+    if (!input) return;
+    var dots = document.querySelector('[data-pin-dots="' + input.id + '"]');
+    if (!dots) return;
+    function paint() {
+      var n = input.value.length;
+      Array.prototype.forEach.call(dots.children, function (dot, i) {
+        dot.className = 'pin-dot' + (i < n ? ' filled' : i === n ? ' current' : '');
+      });
+    }
+    input.addEventListener('input', paint);
+    dots.addEventListener('click', function () { input.focus(); });
+    paint();
+  }
   async function pinHash(pin, salt) {
     var text = salt + ':' + pin;
     if (window.crypto && crypto.subtle && crypto.subtle.digest) {
@@ -5714,18 +5733,17 @@
           'Hanya yang tahu PIN ini yang bisa membuka dan mengubahnya.'
         : 'Pengaturan add-on terkunci. Masukkan PIN 4 angka untuk membuka.') +
       '</p>' +
-      '<form id="pin-form">' +
-      '<input class="text-input pin-input" id="pin-value" type="password" ' +
+      '<form id="pin-form">' + pinDotsHTML('pin-value') +
+      '<input class="pin-hidden-input" id="pin-value" type="password" ' +
       'inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" ' +
-      'placeholder="••••" aria-label="PIN 4 angka" required>' +
+      'aria-label="PIN 4 angka" required>' +
       (create
-        ? '<input class="text-input pin-input" id="pin-confirm" type="password" ' +
+        ? '<p class="page-sub">Ulangi PIN</p>' + pinDotsHTML('pin-confirm') +
+          '<input class="pin-hidden-input" id="pin-confirm" type="password" ' +
           'inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" ' +
-          'placeholder="Ulangi PIN" aria-label="Ulangi PIN" required>'
+          'aria-label="Ulangi PIN" required>'
         : '') +
       '<p class="form-status" id="pin-status" role="status" aria-live="polite"></p>' +
-      '<button type="submit" class="btn btn-primary pin-submit">' +
-      (create ? 'Simpan PIN' : 'Buka') + '</button>' +
       '</form></div></section>';
   }
 
@@ -5739,6 +5757,7 @@
     var status = document.getElementById('pin-status');
     document.getElementById('pin-value').focus();
     ['pin-value', 'pin-confirm'].forEach(function (id) {
+      bindPinDots(document.getElementById(id));
       var el = document.getElementById(id);
       if (!el) return;
       el.addEventListener('input', function () {
@@ -5773,8 +5792,8 @@
         viewAddonsUnlocked();
       } else {
         status.textContent = 'PIN salah. Coba lagi.';
-        document.getElementById('pin-value').value = '';
-        document.getElementById('pin-value').focus();
+        var pv = document.getElementById('pin-value');
+        pv.value = ''; pv.dispatchEvent(new Event('input')); pv.focus();
       }
     });
   }
@@ -5792,12 +5811,15 @@
       '<section class="addon-form-card"><h2>Kunci PIN</h2>' +
       '<p>Pengaturan add-on terkunci PIN 4 angka.</p>' +
       '<form class="addon-form" id="pin-change-form">' +
-      '<input class="text-input" id="pin-current" type="password" inputmode="numeric" ' +
-      'pattern="[0-9]{4}" maxlength="4" placeholder="PIN saat ini" aria-label="PIN saat ini" required>' +
-      '<input class="text-input" id="pin-new" type="password" inputmode="numeric" ' +
-      'pattern="[0-9]{4}" maxlength="4" placeholder="PIN baru" aria-label="PIN baru" required>' +
-      '<input class="text-input" id="pin-new-confirm" type="password" inputmode="numeric" ' +
-      'pattern="[0-9]{4}" maxlength="4" placeholder="Ulangi PIN baru" aria-label="Ulangi PIN baru" required>' +
+      '<p class="page-sub">PIN saat ini</p>' + pinDotsHTML('pin-current') +
+      '<input class="pin-hidden-input" id="pin-current" type="password" inputmode="numeric" ' +
+      'pattern="[0-9]{4}" maxlength="4" aria-label="PIN saat ini" required>' +
+      '<p class="page-sub">PIN baru</p>' + pinDotsHTML('pin-new') +
+      '<input class="pin-hidden-input" id="pin-new" type="password" inputmode="numeric" ' +
+      'pattern="[0-9]{4}" maxlength="4" aria-label="PIN baru" required>' +
+      '<p class="page-sub">Ulangi PIN baru</p>' + pinDotsHTML('pin-new-confirm') +
+      '<input class="pin-hidden-input" id="pin-new-confirm" type="password" inputmode="numeric" ' +
+      'pattern="[0-9]{4}" maxlength="4" aria-label="Ulangi PIN baru" required>' +
       '<button type="submit" class="btn">Ganti PIN</button></form>' +
       '<p class="form-status" id="pin-change-status" role="status" aria-live="polite"></p></section>' +
       '<section class="addon-form-card">' +
@@ -5910,6 +5932,18 @@
     });
     loadAddonCatalog('official');
 
+    ['pin-current', 'pin-new', 'pin-new-confirm'].forEach(function (id) {
+      var el = document.getElementById(id);
+      bindPinDots(el);
+      if (el) el.addEventListener('input', function () {
+        el.value = el.value.replace(/\D/g, '').slice(0, 4);
+        if (el.value.length === 4) {
+          var nextId = id === 'pin-current' ? 'pin-new'
+            : id === 'pin-new' ? 'pin-new-confirm' : null;
+          if (nextId) document.getElementById(nextId).focus();
+        }
+      });
+    });
     var pinChangeForm = document.getElementById('pin-change-form');
     if (pinChangeForm) pinChangeForm.addEventListener('submit', async function (event) {
       event.preventDefault();
@@ -6519,13 +6553,20 @@
       wrap.className = 'jp-pin-overlay';
       wrap.innerHTML = '<div class="jp-pin-card"><h2>' + esc(profile.name) +
         '</h2><p>' + (appLang() === 'en' ? 'Enter PIN' : 'Masukkan PIN') +
-        '</p><input class="text-input pin-input" type="password" ' +
+        '</p>' + pinDotsHTML('jp-profile-pin') +
+        '<input class="pin-hidden-input" id="jp-profile-pin" type="password" ' +
         'inputmode="numeric" pattern="[0-9]*" maxlength="4" ' +
-        'autocomplete="off" placeholder="••••" aria-label="PIN">' +
+        'autocomplete="off" aria-label="PIN">' +
+        '<button type="button" class="jp-pin-cancel">' +
+        (appLang() === 'en' ? 'Cancel' : 'Batal') + '</button>' +
         '<p class="form-status error" role="status"></p></div>';
       document.body.appendChild(wrap);
       var input = wrap.querySelector('input');
       var status = wrap.querySelector('.form-status');
+      bindPinDots(input);
+      wrap.querySelector('.jp-pin-cancel').addEventListener('click', function () {
+        wrap.remove(); resolve(false);
+      });
       setTimeout(function () { input.focus(); }, 30);
       input.addEventListener('input', async function () {
         input.value = input.value.replace(/\D/g, '').slice(0, 4);
@@ -6534,7 +6575,7 @@
         if (hash === profile.pinHash) { wrap.remove(); resolve(true); }
         else {
           status.textContent = appLang() === 'en' ? 'Wrong PIN.' : 'PIN salah.';
-          input.value = ''; input.focus();
+          input.value = ''; input.dispatchEvent(new Event('input')); input.focus();
         }
       });
       wrap.addEventListener('click', function (e) {
