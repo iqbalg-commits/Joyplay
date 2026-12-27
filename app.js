@@ -269,7 +269,8 @@
       return fetchJSON(baseOf(addon.manifestUrl) + '/' + resource + '/' +
         type + '/' + encodeURIComponent(id).replace(/%3A/g, ':') + '.json')
         .then(function (data) {
-          ((data && data[resource]) || []).forEach(function (item) { out.push(item); });
+          var key = resource === 'stream' ? 'streams' : resource;
+          ((data && (data[key] || data[resource])) || []).forEach(function (item) { out.push(item); });
         }).catch(function () { /* varian ini kosong/gagal */ });
     }));
     return out;
@@ -6412,9 +6413,6 @@
       '</select></div>' +
       switchRowHTML('set-spotlight', 'Tampilkan spotlight di beranda',
         'Hero besar berganti dari katalog populer di bagian atas beranda.', cfg.spotlight) +
-      switchRowHTML('set-only-playable', 'Hanya tampilkan server yang bisa diputar di browser',
-        'Di Pilih Server, server yang terbukti tidak bisa diputar di browser ini disembunyikan. ' +
-        'Kalau semua server tidak ramah browser, semuanya tetap ditampilkan.', cfg.onlyPlayableStreams) +
       '</section>' +
 
       '<section class="settings-card"><h2 class="section-title">Player · Subtitle</h2>' +
@@ -6551,7 +6549,6 @@
       applyNavLanguage(); viewSettings();
     });
     bindSwitch('set-spotlight', 'spotlight');
-    bindSwitch('set-only-playable', 'onlyPlayableStreams');
     bindValue('set-sub-primary', 'subtitlePrimary');
     bindValue('set-sub-secondary', 'subtitleSecondary');
     bindSwitch('set-sub-only', 'subtitleOnlyPreferred');
