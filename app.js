@@ -1,6 +1,8 @@
 /* Joyplay — shell media kosong ala Stremio.
    Semua isi datang dari add-on yang dipasang user (protokol add-on Stremio).
-   Profil dilindungi cookie sesi server; daftar add-on per profil hanya di localStorage. */
+   Akun dilindungi cookie sesi server; daftar add-on per akun hanya di localStorage.
+   Web tanpa profil: login akun langsung Beranda. profiles/profileData
+   milik Android tetap dipertahankan apa adanya saat sinkron (tidak dihapus). */
 (function () {
   'use strict';
 
@@ -23,7 +25,7 @@
   var streamRegistry = {};
   var streamCounter = 0;
   var currentUsername = null;
-  var profileOpen = true;
+  var guestMode = true;
   var appReady = false;
   var addons = [];
   var activeAddonKey = LS_ADDONS;
@@ -276,7 +278,7 @@
     return out;
   }
 
-  /* ---------------- Storage per profil + sinkron akun ---------------- */
+  /* ---------------- Storage per akun + sinkron akun ---------------- */
 
   var syncStatus = 'local'; // local | syncing | synced
   var syncTimer = null;
@@ -305,7 +307,7 @@
     });
   }
 
-  function configureProfileStorage(username) {
+  function configureAccountStorage(username) {
     if (!username) {
       activeUserDataKey = LS_USERDATA;
       activeAddonKey = LS_ADDONS;
@@ -319,7 +321,7 @@
     activeSeededKey = LS_SEEDED + '.' + username;
     activeSeededSubsKey = LS_SEEDED_SUBS + '.' + username;
 
-    // Daftar dan flag era sebelum profil hanya dimigrasikan ke profil pertama
+    // Daftar dan flag era lama hanya dimigrasikan ke akun pertama
     // yang login di browser ini. Kunci lama sengaja tidak dihapus.
     if (!storageGet(LS_PROFILE_MIGRATED)) {
       if (storageGet(activeAddonKey) === null) {
@@ -412,7 +414,7 @@
   }
 
   function pushAddonsToServer() {
-    if (!currentUsername || profileOpen) {
+    if (!currentUsername || guestMode) {
       setSyncStatus('local');
       return Promise.resolve(false);
     }
@@ -438,7 +440,7 @@
   }
 
   function queueAddonSync() {
-    if (!currentUsername || profileOpen) {
+    if (!currentUsername || guestMode) {
       setSyncStatus('local');
       return;
     }
@@ -453,7 +455,7 @@
   }
 
   async function initializeAddons() {
-    if (!currentUsername || profileOpen) {
+    if (!currentUsername || guestMode) {
       addons = loadLocalAddons();
       setSyncStatus('local');
       return;
@@ -1117,13 +1119,10 @@
     if (raw.settings && typeof raw.settings === 'object' && !Array.isArray(raw.settings)) {
       out.settings = raw.settings;
     }
+    // Profil milik Android: dipertahankan apa adanya, web tidak memakainya.
     if (Array.isArray(raw.profiles)) {
       out.profiles = raw.profiles.filter(function (p) {
         return p && typeof p.id === 'string' && p.id;
-      }).slice(0, 5).map(function (p) {
-        return { id: p.id, name: String(p.name || 'Profil'),
-          avatar: ((Number(p.avatar) || 0) % 15 + 15) % 15,
-          pinSalt: p.pinSalt || null, pinHash: p.pinHash || null };
       });
     }
     if (raw.profileData && typeof raw.profileData === 'object' &&
@@ -1177,14 +1176,11 @@
       out.settings = local.settings;
       out.settingsUpdatedAt = local.settingsUpdatedAt;
     }
-    var profileSource = (server.updatedAt || 0) >= (local.updatedAt || 0)
-      ? server : local;
-    out.profiles = profileSource.profiles.length
-      ? profileSource.profiles : (local.profiles.length ? local.profiles : server.profiles);
-    out.profileData = Object.assign({}, local.profileData, server.profileData);
-    if (profileSource === local) {
-      out.profileData = Object.assign({}, server.profileData, local.profileData);
-    }
+    // Web tidak mengubah profil; salinan server (Android) selalu menang
+    // atas cache lokal yang mungkin basi, supaya profil tidak tertimpa.
+    out.profiles = server.profiles.length ? server.profiles : local.profiles;
+    out.profileData = Object.keys(server.profileData).length
+      ? server.profileData : local.profileData;
     out.updatedAt = Math.max(local.updatedAt || 0, server.updatedAt || 0);
     return out;
   }
@@ -1215,7 +1211,6 @@
   }
 
   function touchUserData() {
-    if (typeof snapshotActiveProfile === 'function') snapshotActiveProfile();
     userData.updatedAt = Date.now();
     saveUserDataLocal();
     queueUserDataSync();
@@ -1234,7 +1229,7 @@
   }
 
   function pushUserDataToServer() {
-    if (!currentUsername || profileOpen) {
+    if (!currentUsername || guestMode) {
       setUserdataSyncStatus('local');
       return Promise.resolve(false);
     }
@@ -1258,7 +1253,7 @@
   }
 
   function queueUserDataSync() {
-    if (!currentUsername || profileOpen) {
+    if (!currentUsername || guestMode) {
       setUserdataSyncStatus('local');
       return;
     }
@@ -1283,7 +1278,7 @@
 
   async function initializeUserData() {
     userData = loadLocalUserData();
-    if (!currentUsername || profileOpen) {
+    if (!currentUsername || guestMode) {
       setUserdataSyncStatus('local');
       return;
     }
@@ -1882,12 +1877,12 @@
   }
 
 
-  /* ---------------- Untuk Kamu (rekomendasi lokal per profil) ----------------
-     Skor dari data profil aktif saja (watched, progress, Pustaka) dan
+  /* ---------------- Untuk Kamu (rekomendasi lokal per akun) ----------------
+     Skor dari data akun saja (watched, progress, Pustaka) dan
      judul katalog yang sudah dimuat. Genre bobot terbesar, lalu rating
      IMDb, kedekatan tahun, bahasa, tipe. Judul yang sudah ditonton,
      sedang dilanjutkan, atau sudah di Pustaka tidak direkomendasikan.
-     Profil minim riwayat: jatuh ke populer berperingkat tertinggi.
+     Akun minim riwayat: jatuh ke populer berperingkat tertinggi.
      Semua dihitung lokal, tidak ada data dikirim ke mana pun. */
   function forYouGenres(meta) {
     var g = meta.genres || meta.genre || [];
@@ -6599,13 +6594,12 @@
     refreshPreview();
   }
 
-  /* ---------------- View: Profil ---------------- */
+  /* ---------------- View: Akun ---------------- */
 
-  function viewProfile() {
+  function viewAccount() {
     ++renderSeq;
-    setActiveNav('profile');
-    var prof = activeProfile();
-    var displayName = prof ? prof.name : (currentUsername || 'Tamu');
+    setActiveNav('account');
+    var displayName = currentUsername || 'Tamu';
     var initial = displayName.charAt(0).toUpperCase() || '?';
     var active = addons.filter(function (a) { return !a.disabled; }).length;
     var chevron =
@@ -6638,45 +6632,33 @@
       '<section class="profile-page">' +
       '<div class="profile-hero">' +
       '<span class="profile-page-avatar" aria-hidden="true">' +
-      (prof ? avatarSVG(prof.avatar, 72) : esc(initial)) + '</span>' +
+      esc(initial) + '</span>' +
       '<div class="profile-hero-copy">' +
-      '<p class="eyebrow">Profil</p>' +
+      '<p class="eyebrow">Akun</p>' +
       '<h1 class="page-title">' + esc(displayName) + '</h1>' +
-      '<p>' + (profileOpen ? 'Mode tamu di perangkat ini' : 'Profil Joyplay kamu') + '</p>' +
+      '<p>' + (guestMode ? 'Mode tamu di perangkat ini' : 'Akun Joyplay kamu') + '</p>' +
       '</div></div>' +
-      '<nav class="profile-menu" aria-label="Menu profil">' +
+      '<nav class="profile-menu" aria-label="Menu akun">' +
       menuLink('#/addons', addonIcon, 'Add-on',
         addons.length + ' terpasang' + (active !== addons.length ? ' · ' + active + ' aktif' : ''),
         'profile-addon-count') +
       menuLink('#/settings', settingsIcon, t('settings'), 'Subtitle, player, dan tampilan') +
-      (profileOpen ? '' :
-        '<button type="button" class="profile-menu-item" id="switch-profile">' +
-        '<span class="profile-menu-icon">' + settingsIcon + '</span>' +
-        '<span class="profile-menu-copy"><strong>' +
-        (appLang() === 'en' ? 'Switch / Manage Profiles' : 'Ganti / Kelola Profil') +
-        '</strong><small>' + profilesList().length + ' / 5</small></span>' +
-        chevron + '</button>') +
-      (profileOpen ? '' :
+      (guestMode ? '' :
         '<button type="button" class="profile-menu-item profile-menu-logout" data-logout>' +
         '<span class="profile-menu-icon">' + logoutIcon + '</span>' +
         '<span class="profile-menu-copy"><strong>Keluar</strong>' +
-        '<small>Keluar dari profil ini</small></span>' + chevron + '</button>') +
+        '<small>Keluar dari akun ini</small></span>' + chevron + '</button>') +
       '</nav></section>';
 
     var logoutBtn = app.querySelector('[data-logout]');
     if (logoutBtn) logoutBtn.addEventListener('click', logout);
-    var switchBtn = document.getElementById('switch-profile');
-    if (switchBtn) switchBtn.addEventListener('click', async function () {
-      await showProfilePicker(false);
-      route();
-    });
   }
 
 
   /* ---------------- Bahasa aplikasi (UI Joyplay saja) ---------------- */
   var I18N = {
     home: ['Beranda', 'Home'], discover: ['Jelajah', 'Explore'],
-    library: ['Pustaka', 'Library'], profile: ['Profil', 'Profile'],
+    library: ['Pustaka', 'Library'], account: ['Akun', 'Account'],
     search: ['Pencarian', 'Search'], settings: ['Pengaturan', 'Settings'],
     continueWatching: ['Lanjutkan Menonton', 'Continue Watching'],
     forYou: ['Untuk Kamu', 'For You'],
@@ -6685,9 +6667,6 @@
     chooseType: ['Pilih Tipe', 'Choose Type'],
     chooseCatalog: ['Pilih Katalog', 'Choose Catalog'],
     chooseGenre: ['Pilih Genre', 'Choose Genre'],
-    whoWatching: ['Siapa yang menonton?', "Who's watching?"],
-    manageProfiles: ['Kelola Profil', 'Manage Profiles'],
-    addProfile: ['Tambah Profil', 'Add Profile'],
     appLanguage: ['Bahasa aplikasi', 'App language'],
     myList: ['Daftar Saya', 'My List'], all: ['Semua', 'All'],
     loadMore: ['Muat lagi', 'Load more'], logout: ['Keluar', 'Log out'],
@@ -6708,239 +6687,6 @@
     var input = document.getElementById('search-input');
     if (input) input.placeholder = appLang() === 'en'
       ? 'Search movies or series…' : 'Cari film atau series…';
-  }
-
-  /* ---------------- Profil ala Netflix (paritas Android) ----------------
-     profiles/profileData tersinkron di userdata yang sama dengan Android.
-     Level atas = cermin profil aktif. Add-on bersama, terkunci PIN
-     add-on yang sama (per perangkat di web). */
-  var activeProfileId = '';
-  var AVATAR_COLORS = ['#1f2937','#7f1d1d','#14532d','#1e3a8a','#581c87',
-    '#111827','#065f46','#7c2d12','#831843','#164e63','#3f3f46','#713f12',
-    '#312e81','#500724','#052e16'];
-  var AVATAR_GLYPHS = ['🦇','🕷','⚡','★','✊','🐆','◆','♛','♆','🏹',
-    '🔨','◐','///','⬢','➶'];
-  function avatarSVG(index, size) {
-    var i = ((Number(index) || 0) % 15 + 15) % 15;
-    return '<svg class="jp-avatar" width="' + (size || 96) + '" height="' +
-      (size || 96) + '" viewBox="0 0 100 100" aria-hidden="true">' +
-      '<circle cx="50" cy="50" r="48" fill="' + AVATAR_COLORS[i] + '"/>' +
-      '<text x="50" y="63" text-anchor="middle" font-size="38" fill="#fff">' +
-      AVATAR_GLYPHS[i] + '</text></svg>';
-  }
-  function profilesList() {
-    return Array.isArray(userData.profiles) ? userData.profiles : [];
-  }
-  function activeProfile() {
-    return profilesList().filter(function (p) {
-      return p.id === activeProfileId;
-    })[0] || profilesList()[0] || null;
-  }
-  function profileSlice() {
-    return {
-      library: userData.library, progress: userData.progress,
-      watched: userData.watched, settings: userData.settings,
-      searchHistory: settings().searchHistory || [],
-      hiddenCatalogs: settings().hiddenRows || []
-    };
-  }
-  function snapshotActiveProfile() {
-    if (!activeProfileId) return;
-    if (!userData.profileData || typeof userData.profileData !== 'object') {
-      userData.profileData = {};
-    }
-    userData.profileData[activeProfileId] = profileSlice();
-  }
-  function applyProfileSlice(slice) {
-    if (!slice || typeof slice !== 'object') return;
-    var norm = normalizeUserData(slice);
-    userData.library = norm.library;
-    userData.progress = norm.progress;
-    // watched Android bisa berbentuk map; normalize menangani map.
-    userData.watched = norm.watched;
-    userData.settings = norm.settings || {};
-    if (Array.isArray(slice.searchHistory)) {
-      userData.settings.searchHistory = slice.searchHistory;
-    }
-    if (Array.isArray(slice.hiddenCatalogs) &&
-        !Array.isArray(userData.settings.hiddenRows)) {
-      userData.settings.hiddenRows = slice.hiddenCatalogs;
-    }
-  }
-  function ensureProfiles() {
-    if (profileOpen) return;
-    if (!Array.isArray(userData.profiles) || !userData.profiles.length) {
-      userData.profiles = [{
-        id: 'p1', name: currentUsername || 'Profil 1', avatar: 0,
-        pinSalt: null, pinHash: null
-      }];
-      userData.profileData = userData.profileData || {};
-      if (!userData.profileData.p1) userData.profileData.p1 = profileSlice();
-    }
-    userData.profiles = userData.profiles.slice(0, 5);
-    var saved = storageGet('joyplay.activeProfile.' + (currentUsername || ''));
-    activeProfileId = profilesList().some(function (p) { return p.id === saved; })
-      ? saved : profilesList()[0].id;
-    var slice = userData.profileData && userData.profileData[activeProfileId];
-    if (slice) applyProfileSlice(slice);
-    snapshotActiveProfile();
-  }
-  function switchProfile(id) {
-    snapshotActiveProfile();
-    activeProfileId = id;
-    storageSet('joyplay.activeProfile.' + (currentUsername || ''), id);
-    var slice = userData.profileData && userData.profileData[id];
-    if (slice) applyProfileSlice(slice);
-    else {
-      userData.library = []; userData.progress = {};
-      userData.watched = {}; userData.settings = {};
-      snapshotActiveProfile();
-    }
-    touchUserData();
-    renderProfile();
-    applyNavLanguage();
-  }
-  async function sha256Hex(text) {
-    var buf = await crypto.subtle.digest(
-      'SHA-256', new TextEncoder().encode(text));
-    return Array.prototype.map.call(new Uint8Array(buf), function (b) {
-      return ('0' + b.toString(16)).slice(-2);
-    }).join('');
-  }
-  function askProfilePin(profile) {
-    return new Promise(function (resolve) {
-      var wrap = document.createElement('div');
-      wrap.className = 'jp-pin-overlay';
-      wrap.innerHTML = '<div class="jp-pin-card"><h2>' + esc(profile.name) +
-        '</h2><p>' + (appLang() === 'en' ? 'Enter PIN' : 'Masukkan PIN') +
-        '</p>' + pinDotsHTML('jp-profile-pin') +
-        '<input class="pin-hidden-input" id="jp-profile-pin" type="password" ' +
-        'inputmode="numeric" pattern="[0-9]*" maxlength="4" ' +
-        'autocomplete="off" aria-label="PIN">' +
-        '<button type="button" class="jp-pin-cancel">' +
-        (appLang() === 'en' ? 'Cancel' : 'Batal') + '</button>' +
-        '<p class="form-status error" role="status"></p></div>';
-      document.body.appendChild(wrap);
-      var input = wrap.querySelector('input');
-      var status = wrap.querySelector('.form-status');
-      bindPinDots(input);
-      wrap.querySelector('.jp-pin-cancel').addEventListener('click', function () {
-        wrap.remove(); resolve(false);
-      });
-      setTimeout(function () { input.focus(); }, 30);
-      input.addEventListener('input', async function () {
-        input.value = input.value.replace(/\D/g, '').slice(0, 4);
-        if (input.value.length !== 4) return;
-        var hash = await sha256Hex((profile.pinSalt || '') + ':' + input.value);
-        if (hash === profile.pinHash) { wrap.remove(); resolve(true); }
-        else {
-          status.textContent = appLang() === 'en' ? 'Wrong PIN.' : 'PIN salah.';
-          input.value = ''; input.dispatchEvent(new Event('input')); input.focus();
-        }
-      });
-      wrap.addEventListener('click', function (e) {
-        if (e.target === wrap) { wrap.remove(); resolve(false); }
-      });
-    });
-  }
-  function showProfilePicker(manage) {
-    return new Promise(function (resolve) {
-      var old = document.getElementById('jp-profile-picker');
-      if (old) old.remove();
-      var wrap = document.createElement('div');
-      wrap.id = 'jp-profile-picker';
-      wrap.className = 'jp-profile-picker';
-      function render() {
-        var list = profilesList();
-        wrap.innerHTML =
-          '<img class="jp-picker-logo jp-fade-item" src="logo.png" alt="Joyplay">' +
-          '<h1 class="jp-picker-title jp-fade-item">' +
-          (manage ? t('manageProfiles') : t('whoWatching')) + '</h1>' +
-          '<div class="jp-picker-grid jp-count-' +
-          (list.length + (!manage && list.length < 5 ? 1 : 0)) + '">' +
-          list.map(function (p, i) {
-            return '<button type="button" class="jp-picker-item jp-fade-item" ' +
-              'style="animation-delay:' + (0.15 + i * 0.08) + 's" data-profile="' +
-              esc(p.id) + '"><span class="jp-picker-avatar">' +
-              avatarSVG(p.avatar, 112) +
-              (p.pinHash ? '<span class="jp-lock">🔒</span>' : '') +
-              '</span><span>' + esc(p.name) + '</span></button>';
-          }).join('') +
-          (!manage && list.length < 5
-            ? '<button type="button" class="jp-picker-item jp-fade-item" ' +
-              'data-add-profile><span class="jp-picker-avatar jp-add">+</span>' +
-              '<span>' + t('addProfile') + '</span></button>' : '') +
-          '</div>' +
-          '<button type="button" class="jp-manage-btn jp-fade-item" ' +
-          'data-manage>' + (manage
-            ? (appLang() === 'en' ? 'Done' : 'Selesai')
-            : t('manageProfiles')) + '</button>';
-        wrap.querySelectorAll('[data-profile]').forEach(function (btn) {
-          btn.addEventListener('click', async function () {
-            var p = profilesList().filter(function (x) {
-              return x.id === btn.getAttribute('data-profile');
-            })[0];
-            if (!p) return;
-            if (manage) { editProfile(p, render); return; }
-            if (p.pinHash && !(await askProfilePin(p))) return;
-            switchProfile(p.id);
-            wrap.classList.add('jp-picker-out');
-            setTimeout(function () { wrap.remove(); resolve(p); }, 260);
-          });
-        });
-        var add = wrap.querySelector('[data-add-profile]');
-        if (add) add.addEventListener('click', function () {
-          var p = { id: 'p' + Date.now().toString(36),
-            name: 'Profil ' + (profilesList().length + 1),
-            avatar: profilesList().length % 15, pinSalt: null, pinHash: null };
-          userData.profiles.push(p);
-          userData.profileData[p.id] = { library: [], progress: {},
-            watched: {}, settings: {}, searchHistory: [], hiddenCatalogs: [] };
-          touchUserData();
-          editProfile(p, render);
-        });
-        wrap.querySelector('[data-manage]').addEventListener('click', function () {
-          if (manage) { wrap.remove(); resolve(activeProfile()); }
-          else { manage = true; render(); }
-        });
-      }
-      function editProfile(p, rerender) {
-        var name = window.prompt(
-          appLang() === 'en' ? 'Profile name' : 'Nama profil', p.name);
-        if (name && name.trim()) p.name = name.trim().slice(0, 24);
-        var av = window.prompt(
-          (appLang() === 'en' ? 'Avatar number 1-15' : 'Nomor avatar 1-15'),
-          String((p.avatar || 0) + 1));
-        var n = parseInt(av, 10);
-        if (n >= 1 && n <= 15) p.avatar = n - 1;
-        var pin = window.prompt(appLang() === 'en'
-          ? 'New 4-digit PIN (blank = keep, 0000 = remove)'
-          : 'PIN baru 4 angka (kosong = tetap, 0000 = hapus)', '');
-        (async function () {
-          if (pin === '0000') { p.pinSalt = null; p.pinHash = null; }
-          else if (/^[0-9]{4}$/.test(pin || '')) {
-            p.pinSalt = Math.random().toString(36).slice(2) +
-              Date.now().toString(36);
-            p.pinHash = await sha256Hex(p.pinSalt + ':' + pin);
-          }
-          if (profilesList().length > 1 &&
-              window.confirm(appLang() === 'en'
-                ? 'Delete this profile?' : 'Hapus profil ini?')) {
-            userData.profiles = profilesList().filter(function (x) {
-              return x.id !== p.id;
-            });
-            delete userData.profileData[p.id];
-            if (activeProfileId === p.id) {
-              activeProfileId = profilesList()[0].id;
-              applyProfileSlice(userData.profileData[activeProfileId]);
-            }
-          }
-          touchUserData(); renderProfile(); rerender();
-        })();
-      }
-      document.body.appendChild(wrap);
-      render();
-    });
   }
 
   /* ---------------- Snap hapus: abu Thanos fade dari atas ---------------- */
@@ -7014,8 +6760,8 @@
     var aliases = {
       search: ['search', 'discover'],
       discover: ['discover', 'search'],
-      addons: ['addons', 'profile'],
-      settings: ['settings', 'profile']
+      addons: ['addons', 'account'],
+      settings: ['settings', 'account']
     };
     var active = aliases[which] || [which];
     document.querySelectorAll('[data-nav]').forEach(function (a) {
@@ -7070,8 +6816,8 @@
       viewLibrary();
     } else if (page === 'settings') {
       viewSettings();
-    } else if (page === 'profile') {
-      viewProfile();
+    } else if (page === 'account' || page === 'profile') {
+      viewAccount();
     } else if (page === 'discover') {
       viewDiscover();
     } else if (page === 'search') {
@@ -7091,9 +6837,8 @@
     updateTopbar();
   }
 
-  function renderProfile() {
-    var prof = typeof activeProfile === 'function' ? activeProfile() : null;
-    var displayName = prof ? prof.name : (currentUsername || 'Tamu');
+  function renderAccount() {
+    var displayName = currentUsername || 'Tamu';
     var initial = displayName.charAt(0).toUpperCase() || '?';
     var card = document.getElementById('profile-card');
     var mobile = document.getElementById('mobile-profile');
@@ -7106,13 +6851,13 @@
     var mobileLogoutButton = document.getElementById('mobile-logout-button');
     var navAvatar = document.getElementById('nav-profile-avatar');
 
-    if (avatar) avatar.innerHTML = prof ? avatarSVG(prof.avatar, 34) : esc(initial);
+    if (avatar) avatar.innerHTML = esc(initial);
     if (name) {
       name.textContent = displayName;
       name.title = displayName;
     }
     if (menuName) menuName.textContent = displayName;
-    if (logoutButton) logoutButton.hidden = profileOpen;
+    if (logoutButton) logoutButton.hidden = guestMode;
     if (card) card.hidden = false;
 
     if (mobileAvatar) mobileAvatar.textContent = initial;
@@ -7120,9 +6865,9 @@
       mobileName.textContent = displayName;
       mobileName.title = displayName;
     }
-    if (mobileLogoutButton) mobileLogoutButton.hidden = profileOpen;
+    if (mobileLogoutButton) mobileLogoutButton.hidden = guestMode;
     if (mobile) mobile.hidden = false;
-    if (navAvatar) navAvatar.innerHTML = prof ? avatarSVG(prof.avatar, 28) : esc(initial);
+    if (navAvatar) navAvatar.innerHTML = esc(initial);
   }
 
   async function logout() {
@@ -7174,24 +6919,18 @@
     currentUsername = identity && typeof identity.username === 'string' && identity.username
       ? identity.username
       : null;
-    profileOpen = !currentUsername;
-    configureProfileStorage(currentUsername);
-    renderProfile();
+    guestMode = !currentUsername;
+    configureAccountStorage(currentUsername);
+    renderAccount();
     await initializeAddons();
     await initializeUserData();
-    ensureProfiles();
     applySubtitleStyle();
     applyNavLanguage();
-    renderProfile();
+    renderAccount();
     appReady = true;
     updateSidebarCount();
     route();
-    // Overlay loading (z-index 300) berada di atas picker profil (290),
-    // jadi picker tidak boleh ditunggu sebelum overlay ditutup:
-    // keduanya akan saling menunggu dan layar nyangkut di logo.
-    var pickerPromise = !profileOpen ? showProfilePicker(false) : Promise.resolve();
     await finishLoadingScreen();
-    await pickerPromise;
   }
 
   document.getElementById('search-form').addEventListener('submit', function (event) {
@@ -7207,7 +6946,7 @@
     button.addEventListener('click', logout);
   });
 
-  /* Dropdown profil di bar atas desktop: Add-on, Pengaturan, Keluar.
+  /* Dropdown akun di bar atas desktop: Add-on, Pengaturan, Keluar.
      Tertutup saat klik di luar, Esc, memilih menu, atau pindah halaman. */
   (function bindProfileMenu() {
     var button = document.getElementById('profile-menu-button');

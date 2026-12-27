@@ -9,9 +9,9 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="icon" href="favicon.png" type="image/png">
-  <link rel="stylesheet" href="style.css?v=20261227-52">
+  <link rel="stylesheet" href="style.css?v=20261227-53">
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js" defer></script>
-  <script src="app.js?v=20261227-52" defer></script>
+  <script src="app.js?v=20261227-53" defer></script>
   <script>
     // Pengaman terakhir: overlay logo tidak boleh menahan layar selamanya
     // kalau app.js gagal jalan atau init macet di tengah.
@@ -40,9 +40,9 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.5L5 21V4a1 1 0 0 1 1-1z"/></svg>
           <span data-i18n="library">Pustaka</span>
         </a>
-        <a class="side-link mobile-only profile-nav-link" href="#/profile" data-nav="profile">
+        <a class="side-link mobile-only profile-nav-link" href="#/account" data-nav="account">
           <span id="nav-profile-avatar" class="nav-profile-avatar" aria-hidden="true">?</span>
-          <span data-i18n="profile">Profil</span>
+          <span data-i18n="account">Akun</span>
         </a>
       </nav>
     </aside>
@@ -74,12 +74,12 @@
           </button>
         </form>
         <div id="profile-card" class="top-profile" hidden>
-          <button id="profile-menu-button" class="top-profile-button" type="button" data-nav="profile" aria-haspopup="menu" aria-expanded="false" aria-controls="profile-menu">
+          <button id="profile-menu-button" class="top-profile-button" type="button" data-nav="account" aria-haspopup="menu" aria-expanded="false" aria-controls="profile-menu">
             <span id="profile-avatar" class="profile-avatar" aria-hidden="true">?</span>
             <span id="profile-name" class="top-profile-name">Tamu</span>
             <svg class="top-profile-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
           </button>
-          <div id="profile-menu" class="top-profile-menu" role="menu" aria-label="Menu profil" hidden>
+          <div id="profile-menu" class="top-profile-menu" role="menu" aria-label="Menu akun" hidden>
             <div class="top-profile-head">
               <strong id="profile-menu-name">Tamu</strong>
               <span id="addon-count">0 add-on terpasang</span>
@@ -101,7 +101,7 @@
       </header>
 
       <main id="app" class="app">
-        <div class="empty-state"><h2>Memuat profil…</h2><p>Sebentar, Joyplay sedang memeriksa aksesmu.</p></div>
+        <div class="empty-state"><h2>Memuat…</h2><p>Sebentar, Joyplay sedang memeriksa aksesmu.</p></div>
       </main>
     </div>
   </div>
