@@ -6555,7 +6555,8 @@
           '<img class="jp-picker-logo jp-fade-item" src="logo.png" alt="Joyplay">' +
           '<h1 class="jp-picker-title jp-fade-item">' +
           (manage ? t('manageProfiles') : t('whoWatching')) + '</h1>' +
-          '<div class="jp-picker-grid">' +
+          '<div class="jp-picker-grid jp-count-' +
+          (list.length + (!manage && list.length < 5 ? 1 : 0)) + '">' +
           list.map(function (p, i) {
             return '<button type="button" class="jp-picker-item jp-fade-item" ' +
               'style="animation-delay:' + (0.15 + i * 0.08) + 's" data-profile="' +

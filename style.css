@@ -3374,3 +3374,22 @@ img{content-visibility:auto}
  .jp-picker-item{font-size:calc(14px*var(--jp-s))}
  .jp-manage-btn{margin-top:calc(22px*var(--jp-s))}
 }
+
+/* Picker profil model 3+2: avatar selalu bulat persegi, tidak kejepit.
+   Portrait maks 3 per baris (5 item = 3 atas + 2 bawah rata tengah;
+   4 item = 2+2), landscape sebaris rata tengah. Ukuran avatar dibatasi
+   lebar viewport per kolom supaya tidak pernah menyusut jadi oval. */
+.jp-picker-item{flex:none}
+.jp-picker-avatar{flex:none;aspect-ratio:1/1;box-sizing:border-box}
+.jp-picker-avatar .jp-avatar{width:100%;height:100%;aspect-ratio:1/1}
+@media (orientation:portrait){
+ .jp-picker-grid{max-width:calc(388px*var(--jp-s))}
+ .jp-picker-grid.jp-count-4{max-width:calc(250px*var(--jp-s))}
+ .jp-picker-avatar{width:min(calc(112px*var(--jp-s)),calc((100vw - 88px*var(--jp-s))/3));height:auto}
+ .jp-picker-grid.jp-count-1 .jp-picker-avatar,.jp-picker-grid.jp-count-2 .jp-picker-avatar{width:min(calc(112px*var(--jp-s)),calc((100vw - 62px*var(--jp-s))/2))}
+ .jp-picker-grid.jp-count-4 .jp-picker-avatar{width:min(calc(112px*var(--jp-s)),calc((100vw - 62px*var(--jp-s))/2))}
+}
+@media (orientation:landscape){
+ .jp-picker-grid{flex-wrap:nowrap;max-width:100%}
+ .jp-picker-avatar{width:min(calc(72px*var(--jp-s)),calc((100vw - 140px*var(--jp-s))/5));height:auto}
+}
