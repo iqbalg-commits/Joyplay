@@ -156,57 +156,93 @@
      memakai id tmdb:, add-on stream/subtitle mengharapkan tt...
      Tanpa konversi mereka tersaring/menjawab sedikit (S0E0). */
   var imdbIdCache = {};
+  // Sistem Nuvio: id IMDb dicari di seluruh meta (links, ids,
+  // defaultVideoId, id video), bukan cuma field imdb_id.
   function imdbIdOfMeta(meta) {
     if (!meta) return null;
-    var raw = meta.imdb_id || meta.imdbId || meta.imdbID ||
-      (meta.behaviorHints && meta.behaviorHints.defaultVideoId) || '';
-    var m = /tt\d+/.exec(String(raw));
-    if (m) return m[0];
+    function scan(v, depth) {
+      if (v == null || depth > 6) return null;
+      if (typeof v === 'string') {
+        var m = /tt\d{5,}/.exec(v);
+        return m ? m[0] : null;
+      }
+      if (Array.isArray(v)) {
+        for (var i = 0; i < v.length; i++) {
+          var r = scan(v[i], depth + 1);
+          if (r) return r;
+        }
+        return null;
+      }
+      if (typeof v === 'object') {
+        var keys = Object.keys(v);
+        for (var a = 0; a < keys.length; a++) {
+          var ka = keys[a].toLowerCase();
+          if (ka.indexOf('imdb') !== -1 || ka === 'defaultvideoid') {
+            var ra = scan(v[keys[a]], depth + 1);
+            if (ra) return ra;
+          }
+        }
+        var nest = ['links', 'ids', 'videos', 'app_extras',
+          'behaviorhints', 'extras', 'externalids', 'external_ids'];
+        for (var b = 0; b < keys.length; b++) {
+          if (nest.indexOf(keys[b].toLowerCase()) !== -1) {
+            var rb = scan(v[keys[b]], depth + 1);
+            if (rb) return rb;
+          }
+        }
+      }
+      return null;
+    }
     if (meta.id && String(meta.id).indexOf('tt') === 0) {
       return String(meta.id).split(':')[0];
     }
-    return null;
+    return scan(meta, 0);
+  }
+  function normalizeRootId(id) {
+    var parts = String(id || '').split(':');
+    if (parts[0].indexOf('tt') === 0) return parts[0];
+    if (parts.length >= 3 &&
+        /^\d+$/.test(parts[parts.length - 1]) &&
+        /^\d+$/.test(parts[parts.length - 2])) {
+      return parts.slice(0, -2).join(':');
+    }
+    return String(id || '');
   }
   async function resolveImdbId(type, videoId, meta) {
-    var root = String(videoId || '').split(':').slice(0, -2).join(':') ||
-      String(videoId || '');
     if (String(videoId).indexOf('tt') === 0) return String(videoId).split(':')[0];
     var fromMeta = imdbIdOfMeta(meta);
     if (fromMeta) return fromMeta;
-    var metaId = (meta && meta.id) || root;
-    if (imdbIdCache[metaId] !== undefined) return imdbIdCache[metaId];
+    var metaId = normalizeRootId((meta && meta.id) || videoId);
+    if (imdbIdCache[metaId]) return imdbIdCache[metaId];
     var found = null;
     var providers = addons.filter(function (a) { return supports(a, 'meta', type, metaId); });
     for (var i = 0; i < providers.length && !found; i++) {
       try {
         var data = await fetchJSON(baseOf(providers[i].manifestUrl) +
-          '/meta/' + type + '/' + encodeURIComponent(metaId) + '.json');
+          '/meta/' + type + '/' + encodeURIComponent(metaId).replace(/%3A/g, ':') + '.json');
         found = imdbIdOfMeta(data && data.meta);
       } catch (e) { /* coba add-on berikutnya */ }
     }
-    imdbIdCache[metaId] = found;
+    if (found) imdbIdCache[metaId] = found; // gagal tidak di-cache
     return found;
   }
   async function candidateVideoIds(type, videoId, meta, episode) {
-    var ids = [videoId];
+    // Hanya id IMDb bila ada (sistem Nuvio); id asli cadangan saja.
     var imdb = await resolveImdbId(type, videoId, meta);
-    if (imdb) {
-      var parts = String(videoId).split(':');
-      var season = episode && episode.season != null ? episode.season
-        : Number(parts[parts.length - 2]);
-      var ep = episode && episode.episode != null ? episode.episode
-        : Number(parts[parts.length - 1]);
-      var variant = (type === 'series' && season > 0 && ep > 0)
-        ? imdb + ':' + season + ':' + ep : imdb;
-      if (ids.indexOf(variant) === -1) ids.push(variant);
-    }
-    return ids;
+    if (!imdb) return [videoId];
+    var parts = String(videoId).split(':');
+    var season = episode && episode.season != null ? episode.season
+      : Number(parts[parts.length - 2]);
+    var ep = episode && episode.episode != null ? episode.episode
+      : Number(parts[parts.length - 1]);
+    return [(type === 'series' && season > 0 && ep > 0)
+      ? imdb + ':' + season + ':' + ep : imdb];
   }
   async function fetchAllIds(addon, resource, type, ids) {
     var out = [];
     await Promise.all(ids.map(function (id) {
       return fetchJSON(baseOf(addon.manifestUrl) + '/' + resource + '/' +
-        type + '/' + encodeURIComponent(id) + '.json')
+        type + '/' + encodeURIComponent(id).replace(/%3A/g, ':') + '.json')
         .then(function (data) {
           ((data && data[resource]) || []).forEach(function (item) { out.push(item); });
         }).catch(function () { /* varian ini kosong/gagal */ });
@@ -5064,7 +5100,7 @@
       var url = null;
       if (metaId && /^tt\d+/.test(metaId)) {
         url = 'https://api.introdb.app/segments?imdb_id=' +
-          encodeURIComponent(metaId) +
+          encodeURIComponent(metaId).replace(/%3A/g, ':') +
           (ep && ep.season != null ? '&season=' + ep.season + '&episode=' + ep.episode : '');
       } else if (metaId && /^mal:/.test(metaId) && ep) {
         url = 'https://api.aniskip.com/v2/skip-times/' +
