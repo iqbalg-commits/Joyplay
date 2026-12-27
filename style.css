@@ -3422,3 +3422,37 @@ img{content-visibility:auto}
 .pin-card .pin-form{max-width:none}
 .jp-pin-card .pin-dots{justify-content:center}
 @media (max-width:480px){.pin-change-form{max-width:none}.pin-dot{width:22px;height:22px;flex:none}}
+
+/* Detail ala Android v3.21-v3.23 + rapih semua rasio */
+.detail-hero{background:#000}
+.detail-backdrop{opacity:1;will-change:transform}
+.detail-hero-shade{background:linear-gradient(to top,#000 0,#000 16%,rgba(0,0,0,.55) 48%,rgba(0,0,0,.08) 82%)}
+.detail-hero-inner{flex-direction:column;align-items:center;text-align:center;padding-top:min(46vh,420px)}
+.detail-logo{max-width:min(620px,86vw);max-height:150px;object-fit:contain;filter:drop-shadow(0 8px 24px rgba(0,0,0,.65))}
+.detail-genres{color:#d4d4d4;font-weight:600;margin:14px 0 0}
+.detail-play-row{display:flex;gap:12px;align-items:center;justify-content:center;width:min(560px,100%)}
+.detail-play-row .btn-play-main{flex:1;margin-top:20px}
+.btn-more{width:58px;height:58px;border-radius:50%;font-size:26px;margin-top:20px;flex:none}
+.detail-actions{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:14px}
+.detail-actions[hidden]{display:none}
+.detail-meta-line{justify-content:center;margin-top:18px;align-items:center}
+.cert-badge{border:1px solid var(--line);border-radius:6px;padding:2px 8px;color:var(--text);font-weight:700}
+.detail-content{max-width:1100px}
+.detail-section{margin:34px 0}
+.detail-poster-row{padding-bottom:8px}
+.trailer-row{display:flex;gap:16px;overflow-x:auto;padding-bottom:8px}
+.trailer-card{background:none;border:0;color:var(--text);text-align:left;flex:0 0 min(340px,78vw);cursor:pointer;padding:0}
+.trailer-frame{position:relative;display:block;aspect-ratio:16/9;border-radius:14px;overflow:hidden;background:var(--panel)}
+.trailer-frame img{width:100%;height:100%;object-fit:cover;display:block}
+.trailer-play{position:absolute;inset:0;display:grid;place-items:center;font-size:30px;color:#fff;text-shadow:0 2px 16px #000}
+.trailer-popup{position:fixed;inset:0;z-index:400;background:rgba(0,0,0,.78);display:grid;place-items:center;padding:18px}
+.trailer-popup-card{width:min(860px,100%);background:#171a18;border-radius:22px;padding:18px}
+.trailer-popup-head{display:flex;gap:12px;align-items:center;margin-bottom:12px}
+.trailer-popup-head span{flex:1;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.trailer-popup-head button{background:none;border:0;color:#fff;font-size:28px;cursor:pointer}
+.trailer-popup iframe{width:100%;aspect-ratio:16/9;border:0;border-radius:14px;background:#000}
+.season-poster-tab{display:flex;flex-direction:column;gap:8px;align-items:center;padding:8px}
+.season-poster-tab img{width:92px;aspect-ratio:2/3;object-fit:cover;border-radius:10px}
+.season-poster-tab.active{outline:2px solid var(--accent)}
+@media (max-width:640px){.detail-hero-inner{padding-top:38vh}.detail-logo{max-height:110px}.btn-more{width:52px;height:52px}}
+@media (max-width:1100px){.search-form{display:none!important}}

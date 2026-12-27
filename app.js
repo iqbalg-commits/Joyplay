@@ -152,6 +152,25 @@
   }
 
 
+  // Semua add-on aktif ditanya, termasuk manifest gagal/belum termuat:
+  // endpoint stream/subtitles ditanya langsung. Hanya yang terbukti
+  // katalog/meta saja yang dilewati.
+  function streamProviders(resource, type, id) {
+    return addons.filter(function (a) {
+      if (a.disabled) return false;
+      if (!a.manifest) return true;
+      var res = resourcesOf(a.manifest);
+      if (res.some(function (r) { return r.name === resource; })) {
+        return supports(a, resource, type, id);
+      }
+      return false;
+    });
+  }
+  function addonName(a) {
+    if (a.manifest && a.manifest.name) return a.manifest.name;
+    try { return new URL(a.manifestUrl).hostname; } catch (e) { return 'Add-on'; }
+  }
+
   /* Varian id untuk add-on stream/subtitle: katalog AIOMetadata
      memakai id tmdb:, add-on stream/subtitle mengharapkan tt...
      Tanpa konversi mereka tersaring/menjawab sedikit (S0E0). */
@@ -229,14 +248,20 @@
   async function candidateVideoIds(type, videoId, meta, episode) {
     // Hanya id IMDb bila ada (sistem Nuvio); id asli cadangan saja.
     var imdb = await resolveImdbId(type, videoId, meta);
-    if (!imdb) return [videoId];
     var parts = String(videoId).split(':');
     var season = episode && episode.season != null ? episode.season
       : Number(parts[parts.length - 2]);
     var ep = episode && episode.episode != null ? episode.episode
       : Number(parts[parts.length - 1]);
-    return [(type === 'series' && season > 0 && ep > 0)
-      ? imdb + ':' + season + ':' + ep : imdb];
+    var ids = [];
+    function addId(x) { if (x && ids.indexOf(x) === -1) ids.push(x); }
+    if (imdb) addId((type === 'series' && season > 0 && ep > 0)
+      ? imdb + ':' + season + ':' + ep : imdb);
+    addId(videoId);
+    if (type === 'series' && season > 0 && ep > 0) {
+      addId(normalizeRootId(videoId) + ':' + season + ':' + ep);
+    }
+    return ids;
   }
   async function fetchAllIds(addon, resource, type, ids) {
     var out = [];
@@ -1751,6 +1776,26 @@
   }
 
   async function resumeProgress(progress) {
+    if (progress.lastStreamUrl) {
+      var meta0 = await fetchMeta(progress.type, progress.id);
+      var snap0 = meta0 ? metaSnapshot(meta0, progress.type) : {
+        id: progress.id, type: progress.type, name: progress.name,
+        poster: progress.poster || '', background: progress.background || '', year: ''
+      };
+      playerState = {
+        stream: { url: progress.lastStreamUrl, name: progress.lastStreamName || '' },
+        type: progress.type, videoId: progress.videoId,
+        contextTitle: progress.name, meta: snap0,
+        episode: progress.type === 'series' ? {
+          id: progress.videoId, season: progress.season,
+          episode: progress.episode, title: progress.episodeTitle || ''
+        } : null,
+        resumeAt: progress.position, addonUrl: progress.addonUrl || '',
+        fromServerPicker: false, backHash: '#/'
+      };
+      location.hash = '#/player';
+      return;
+    }
     toast('Pilih server untuk melanjutkan…');
     var meta = await fetchMeta(progress.type, progress.id);
     var snapshot = meta ? metaSnapshot(meta, progress.type) : {
@@ -3132,7 +3177,7 @@
       return {
         videoId: current.id,
         episode: episodeObject(current),
-        label: 'Putar ' + episodeLabel(current.season, current.episode)
+        label: 'Lanjutkan ' + episodeLabel(current.season, current.episode)
       };
     }
 
@@ -3145,7 +3190,7 @@
         label: 'Putar ' + episodeLabel(next.season, next.episode)
       };
     }
-    return { videoId: pool[0].id, episode: episodeObject(pool[0]), label: 'Putar' };
+    return { videoId: pool[0].id, episode: episodeObject(pool[0]), label: 'Putar ' + episodeLabel(pool[0].season, pool[0].episode) };
   }
 
   // Stream tidak lagi tampil di detail: klik Putar/episode membuka
@@ -3227,6 +3272,53 @@
     }, seq);
   }
 
+  function metaExtras(meta) { return meta.app_extras || meta.appExtras || {}; }
+  function metaList(meta, keys) {
+    var ex = metaExtras(meta);
+    for (var i = 0; i < keys.length; i++) {
+      var v = meta[keys[i]] || ex[keys[i]];
+      if (Array.isArray(v) && v.length) return v;
+    }
+    return [];
+  }
+  function posterRowHTML(title, items, type) {
+    var list = (items || []).filter(function (x) { return x && (x.id || x.name); });
+    if (!list.length) return '';
+    return '<section class="detail-section"><h2 class="section-title">' + esc(title) +
+      '</h2><div class="poster-row detail-poster-row">' + list.map(function (x) {
+        var t = x.type || type || 'movie';
+        var yr = x.releaseInfo || x.year || '';
+        return '<a class="poster-card" href="#/detail/' + encodeURIComponent(t) + '/' +
+          encodeURIComponent(x.id || '') + '"><span class="poster-frame">' +
+          (x.poster ? '<img src="' + esc(x.poster) + '" alt="" loading="lazy" onerror="this.remove()">' : '') +
+          '<span class="poster-fallback">' + esc(x.name || '?') + '</span></span>' +
+          '<span class="poster-name">' + esc(x.name || '') + '</span>' +
+          (yr ? '<span class="poster-year">' + esc(String(yr)) + '</span>' : '') + '</a>';
+      }).join('') + '</div></section>';
+  }
+  function collectionItems(meta) {
+    var ex = metaExtras(meta);
+    var c = meta.belongs_to_collection || meta.collection ||
+      ex.belongs_to_collection || ex.collection;
+    if (!c) return [];
+    if (Array.isArray(c)) return c;
+    return c.parts || c.items || [];
+  }
+  function trailerItems(meta) {
+    var list = metaList(meta, ['trailers', 'trailerStreams']);
+    var out = list.map(function (t) {
+      if (typeof t === 'string') return { name: 'Trailer', url: t };
+      return { name: t.name || t.title || 'Trailer', url: t.url || '',
+        youtubeId: t.youtubeId || t.ytId || null,
+        thumbnail: t.thumbnail || '' };
+    }).filter(function (t) { return t.url || t.youtubeId; });
+    if (!out.length) {
+      var u = findTrailerUrl(meta);
+      if (u) out.push({ name: 'Trailer', url: u });
+    }
+    return out;
+  }
+
   async function viewDetail(type, id) {
     var seq = ++renderSeq;
     setActiveNav('home');
@@ -3285,45 +3377,40 @@
     var snapshot = metaSnapshot(meta, type);
     var trailerUrl = findTrailerUrl(meta);
 
+    var cert = meta.certification || meta.rating || meta.ageRating || '';
     var heroHTML =
       '<section class="detail-hero">' +
       (meta.background ? '<img class="detail-backdrop" src="' + esc(meta.background) + '" alt="" onerror="this.remove()">' : '') +
       '<div class="detail-hero-shade"></div>' +
       '<div class="detail-hero-inner">' +
-      (meta.poster ? '<img class="detail-poster" src="' + esc(meta.poster) + '" alt="Poster ' + esc(meta.name || '') + '" onerror="this.remove()">' : '') +
-      '<div class="detail-info">' +
-      '<p class="eyebrow">' + esc(typeLabel(type)) + '</p>' +
-      '<h1 class="detail-title">' + esc(meta.name || 'Tanpa judul') + '</h1>' +
-      '<div class="detail-meta-line">' +
-      (meta.imdbRating ? '<span class="rating"><img class="imdb-logo" src="imdb.png" alt="IMDb"> ' + esc(meta.imdbRating) + '</span>' : '') +
-      (year ? '<span>' + esc(String(year)) + '</span>' : '') +
-      (meta.runtime ? '<span>' + esc(meta.runtime) + '</span>' : '') +
-      '</div>' +
-      (genres.length ? '<div class="chip-row">' + genres.map(function (g) {
-        return '<span class="chip">' + esc(g) + '</span>';
-      }).join('') + '</div>' : '') +
+      (meta.logo
+        ? '<img class="detail-logo" src="' + esc(meta.logo) + '" alt="' + esc(meta.name || '') + '" onerror="this.outerHTML=\'<h1 class=&quot;detail-title&quot;>' + esc(meta.name || 'Tanpa judul') + '</h1>\'">'
+        : '<h1 class="detail-title">' + esc(meta.name || 'Tanpa judul') + '</h1>') +
+      (genres.length ? '<p class="detail-genres">' + esc(genres.join(' \u2022 ')) + '</p>' : '') +
+      '<div class="detail-play-row">' +
       '<button type="button" class="btn btn-primary btn-play-main" id="detail-play">' +
       '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>' +
       '<span id="detail-play-label">Putar</span></button>' +
-      '<div class="detail-actions">' +
-      (trailerUrl
-        ? '<a class="btn" href="' + esc(trailerUrl) + '" target="_blank" rel="noopener noreferrer">' +
-          '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>Trailer</a>'
-        : '') +
+      '<button type="button" class="btn btn-more" id="detail-more" aria-label="Lainnya">\u2026</button></div>' +
+      '<div class="detail-actions" id="detail-actions" hidden>' +
       '<button type="button" class="btn" id="detail-library"></button>' +
       '<button type="button" class="btn" id="detail-watched"></button>' +
-      '<button type="button" class="btn" id="detail-share">' +
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 10.6 6.8-4.2M8.6 13.4l6.8 4.2"/></svg>' +
-      'Bagikan</button>' +
+      '<button type="button" class="btn" id="detail-share">Bagikan</button>' +
       '</div>' +
-      '</div></div></section>';
+      '<div class="detail-meta-line">' +
+      (year ? '<span>' + esc(String(year)) + '</span>' : '') +
+      (meta.runtime ? '<span>' + esc(meta.runtime) + '</span>' : '') +
+      (cert ? '<span class="cert-badge">' + esc(cert) + '</span>' : '') +
+      (meta.imdbRating ? '<span class="rating"><img class="imdb-logo" src="imdb.png" alt="IMDb"> ' + esc(meta.imdbRating) + '</span>' : '') +
+      '</div>' +
+      '</div></section>';
 
     var aboutHTML = '';
     var hasDirector = Array.isArray(director) ? director.length : !!director;
     var hasCast = cast.length > 0;
     if (meta.description || hasDirector || hasCast) {
       var longDesc = meta.description && meta.description.length > 320;
-      aboutHTML = '<section class="about-panel"><h2 class="section-title">Sinopsis</h2>' +
+      aboutHTML = '<section class="about-panel">' +
         (meta.description
           ? '<p class="detail-desc' + (longDesc ? ' clamped' : '') + '" id="detail-desc">' +
             esc(meta.description) + '</p>' +
@@ -3337,10 +3424,57 @@
     }
 
     var isSeries = type === 'series' && Array.isArray(meta.videos) && meta.videos.length;
+    var trailers = trailerItems(meta);
+    var trailerHTML = trailers.length
+      ? '<section class="detail-section"><h2 class="section-title">Trailer</h2>' +
+        '<div class="trailer-row">' + trailers.map(function (t, i) {
+          var thumb = t.thumbnail || (t.youtubeId
+            ? 'https://i.ytimg.com/vi/' + t.youtubeId + '/hqdefault.jpg' : '');
+          return '<button type="button" class="trailer-card" data-trailer="' + i + '">' +
+            '<span class="trailer-frame">' +
+            (thumb ? '<img src="' + esc(thumb) + '" alt="" loading="lazy" onerror="this.remove()">' : '') +
+            '<span class="trailer-play">\u25B6</span></span>' +
+            '<span class="poster-name">' + esc(t.name) + '</span></button>';
+        }).join('') + '</div></section>' : '';
+    var bottomHTML = posterRowHTML('Collection', collectionItems(meta), 'movie') +
+      posterRowHTML('Yang Serupa', metaList(meta, ['similar', 'recommendations', 'related']), type);
     app.innerHTML = heroHTML +
-      '<div class="detail-main detail-content">' + aboutHTML +
-      (isSeries ? '<h2 class="section-title">Episode</h2><div id="episodes"></div>' : '') +
-      '</div>';
+      '<div class="detail-main detail-content">' + aboutHTML + trailerHTML +
+      (isSeries ? '<h2 class="section-title">Musim</h2><div id="episodes"></div>' : '') +
+      bottomHTML + '</div>';
+    // Parallax: poster saja lebih lambat; teks/tombol kecepatan sama.
+    var backdropEl = app.querySelector('.detail-backdrop');
+    if (backdropEl) {
+      var onScroll = function () {
+        backdropEl.style.transform = 'translateY(' + Math.min(120, window.scrollY * 0.45) + 'px) scale(1.18)';
+      };
+      window.addEventListener('scroll', onScroll, { passive: true });
+      cleanupView = function () { window.removeEventListener('scroll', onScroll); };
+      onScroll();
+    }
+    var moreBtn = document.getElementById('detail-more');
+    if (moreBtn) moreBtn.addEventListener('click', function () {
+      var a = document.getElementById('detail-actions');
+      if (a) a.hidden = !a.hidden;
+    });
+    app.querySelectorAll('[data-trailer]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var t = trailers[Number(btn.getAttribute('data-trailer'))];
+        var yt = t.youtubeId || ((/[?&]v=([\w-]{6,})/.exec(t.url || '') || [])[1]);
+        if (!yt) { window.open(t.url, '_blank', 'noopener'); return; }
+        var pop = document.createElement('div');
+        pop.className = 'trailer-popup';
+        pop.innerHTML = '<div class="trailer-popup-card"><div class="trailer-popup-head">' +
+          '<strong>Trailer</strong><span>' + esc(t.name) + '</span>' +
+          '<button type="button" aria-label="Tutup">\u00D7</button></div>' +
+          '<iframe src="https://www.youtube.com/embed/' + esc(yt) +
+          '?autoplay=1&rel=0&playsinline=1" allow="autoplay; encrypted-media" allowfullscreen></iframe></div>';
+        pop.addEventListener('click', function (e) {
+          if (e.target === pop || e.target.tagName === 'BUTTON') pop.remove();
+        });
+        document.body.appendChild(pop);
+      });
+    });
 
     function refreshDetailButtons() {
       var playLabel = document.getElementById('detail-play-label');
@@ -3425,8 +3559,12 @@
     container.innerHTML =
       '<div class="season-tabs" role="tablist">' +
       seasonKeys.map(function (s) {
-        return '<button type="button" class="season-tab" data-season="' + s + '">' +
-          (s === 0 ? 'Spesial' : 'Season ' + s) + '</button>';
+        var ex = metaExtras(meta);
+        var posters = meta.seasonPosters || ex.seasonPosters || ex.season_posters || {};
+        var sp = posters[s] || posters[String(s)] || meta.poster || '';
+        return '<button type="button" class="season-tab season-poster-tab" data-season="' + s + '">' +
+          (sp ? '<img src="' + esc(sp) + '" alt="" loading="lazy" onerror="this.remove()">' : '') +
+          '<span>' + (s === 0 ? 'Spesial' : 'Musim ' + s) + '</span></button>';
       }).join('') +
       '</div><div class="episode-list"></div>';
 
@@ -3510,7 +3648,7 @@
     var container = document.getElementById('streams');
     if (!container) return;
 
-    var providers = addons.filter(function (a) { return supports(a, 'stream', type, videoId); });
+    var providers = streamProviders('stream', type, videoId);
     if (!providers.length) {
       var filterBar = document.getElementById('server-filter');
       if (filterBar) filterBar.hidden = true;
@@ -3526,9 +3664,11 @@
     var picker = (serverPickerState && serverPickerState.type === type &&
       serverPickerState.videoId === videoId) ? serverPickerState : null;
     if (picker) picker.context = context;
-    if (picker && picker.streamCache && picker.streamCache.key === cacheKey) {
-      // Kembali dari player: pakai hasil yang sudah dimuat, tanpa refresh.
-      // Keadaan sakelar filter ikut dari pengaturan tersimpan.
+    if (picker && picker.streamCache && picker.streamCache.key === cacheKey &&
+        picker.streamCache.groups.every(function (g) {
+          return g && !g.loading && !g.error;
+        })) {
+      // Cache hanya dipakai bila lengkap; parsial = cari lagi di depan.
       renderStreamGroups();
       return;
     }
@@ -3537,7 +3677,7 @@
         key: cacheKey,
         groups: providers.map(function (addon) {
           return {
-            name: addon.manifest.name, addonUrl: addon.manifestUrl,
+            name: addonName(addon), addonUrl: addon.manifestUrl,
             streams: null, error: false, loading: true
           };
         })
@@ -4413,6 +4553,8 @@
         position: Math.floor(video.currentTime || 0),
         duration: Math.floor(video.duration || 0),
         addonUrl: playerState.addonUrl || '',
+        lastStreamUrl: (playerState.stream && playerState.stream.url) || '',
+        lastStreamName: (playerState.stream && playerState.stream.name) || '',
         updatedAt: Date.now()
       };
     }
@@ -5491,7 +5633,7 @@
 
     var type = playerState.type;
     var videoId = playerState.videoId;
-    var providers = addons.filter(function (a) { return supports(a, 'subtitles', type, videoId); });
+    var providers = addons.filter(function (a) { return streamProviders('subtitles', type, videoId).indexOf(a) !== -1; });
 
     if (!providers.length || !videoId) {
       select.innerHTML = '<option value="">Tidak ada add-on subtitle</option>';
