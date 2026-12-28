@@ -6597,7 +6597,8 @@
     var central = document.createElement('section');
     central.className = 'settings-card';
     central.innerHTML = '<h2 class="section-title">Pengaturan Pusat</h2>' +
-      '<p class="setting-desc">Cek perangkat dan siapa saja yang login, keluarkan dari jauh.</p>' +
+      '<p class="setting-desc">Cek perangkat dan siapa saja yang login, keluarkan dari jauh. ' +
+      'Panel pemilik lengkap: <a href="/settingcenter">/settingcenter</a></p>' +
       '<div id="central-body"><form id="central-form" style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap">' +
       '<input type="password" id="central-password" class="text-input" placeholder="Password Pengaturan Pusat" autocomplete="current-password" style="flex:1;min-width:200px">' +
       '<button type="submit" class="btn">Buka</button></form>' +
@@ -6996,6 +6997,25 @@
     currentUsername = identity && typeof identity.username === 'string' && identity.username
       ? identity.username
       : null;
+    if (identity && identity.addonPin && identity.addonPin.salt && identity.addonPin.hash) {
+      storageSet('joyplay.pin', JSON.stringify(identity.addonPin));
+    }
+    if (identity && identity.announcement && identity.announcement.text) {
+      var banner = document.createElement('div');
+      banner.setAttribute('role', 'status');
+      banner.style.cssText = 'position:fixed;left:12px;right:12px;bottom:84px;z-index:400;' +
+        'background:#0e2e18;border:1px solid #22c55e;color:#e7f7ec;border-radius:14px;' +
+        'padding:12px 16px;font-size:14px;display:flex;gap:12px;align-items:center';
+      var text = document.createElement('span');
+      text.style.flex = '1';
+      text.textContent = identity.announcement.text;
+      var close = document.createElement('button');
+      close.type = 'button'; close.textContent = 'Tutup';
+      close.style.cssText = 'background:#22c55e;border:0;border-radius:999px;padding:6px 14px;font-weight:700;cursor:pointer';
+      close.addEventListener('click', function () { banner.remove(); });
+      banner.appendChild(text); banner.appendChild(close);
+      document.body.appendChild(banner);
+    }
     guestMode = !currentUsername;
     configureAccountStorage(currentUsername);
     renderAccount();

@@ -6,6 +6,7 @@ const {
   readJsonBody,
   sendJson,
 } = require('./_auth');
+const { isBlocked } = require('./_adminstate');
 
 const MAX_ADDONS = 50;
 const MAX_URL_LENGTH = 2048;
@@ -107,6 +108,10 @@ module.exports = async (req, res) => {
     return;
   }
 
+  if (await isBlocked(username)) {
+    sendJson(res, 403, { ok: false, error: 'Akun ini diblokir pemilik Joyplay.' });
+    return;
+  }
   const kv = getKvConfig();
   if (!kv) {
     sendJson(res, 503, {

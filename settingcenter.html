@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pengaturan Pusat — Joyplay</title>
+<link rel="icon" href="favicon.png" type="image/png">
+<style>
+:root{--bg:#050706;--card:#111512;--line:#232a25;--text:#f2f5f2;--muted:#9aa79d;--green:#22c55e;--red:#ef4444}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,system-ui,sans-serif}
+.wrap{max-width:980px;margin:0 auto;padding:24px 16px 64px}
+h1{font-size:28px;margin:8px 0 4px}.sub{color:var(--muted);margin:0 0 20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;margin:14px 0}
+h2{margin:0 0 6px;font-size:20px}h3{margin:18px 0 8px;font-size:15px;color:var(--green)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+input,textarea,select{background:#0a0d0b;border:1px solid var(--line);color:var(--text);border-radius:10px;padding:10px 12px;font:inherit}
+input[type=password]{flex:1;min-width:220px}textarea{width:100%;min-height:64px}
+button{background:var(--green);color:#04150a;border:0;border-radius:999px;padding:10px 18px;font-weight:700;cursor:pointer}
+button.ghost{background:#1c231e;color:var(--text)}button.danger{background:var(--red);color:#fff}
+button:disabled{opacity:.5}.err{color:#fca5a5}.muted{color:var(--muted);font-size:13px}
+.badge{display:inline-block;padding:2px 10px;border-radius:999px;background:#1c231e;font-size:12px}
+.badge.red{background:#3a1414;color:#fca5a5}.badge.green{background:#0e2e18;color:#86efac}
+.item{border-top:1px solid var(--line);padding:12px 0}.item:first-of-type{border-top:0}
+.pin{font-family:ui-monospace,monospace;background:#0a0d0b;padding:2px 10px;border-radius:8px;letter-spacing:2px}
+.small{font-size:13px}.grow{flex:1;min-width:180px}
+a{color:var(--green)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <img src="logo.png" alt="Joyplay" style="height:34px">
+  <h1>Pengaturan Pusat</h1>
+  <p class="sub">Panel pemilik Joyplay. Semua akun, profil, perangkat, dan add-on.</p>
+  <div id="gate" class="card">
+    <form id="gate-form" class="row">
+      <input type="password" id="gate-password" placeholder="Password Pengaturan Pusat" autocomplete="current-password">
+      <button type="submit">Buka</button>
+    </form>
+    <p class="err" id="gate-error"></p>
+  </div>
+  <div id="panel" hidden></div>
+  <p class="muted"><a href="/">Kembali ke Joyplay</a></p>
+</div>
+<script src="settingcenter.js?v=20261228-58" defer></script>
+</body>
+</html>

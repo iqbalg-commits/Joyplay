@@ -73,4 +73,4 @@ function deviceFromUa(ua) {
   if (/Linux/.test(ua)) return 'Linux PC';
   return 'Perangkat web';
 }
-module.exports = { recordSession, touchSession, listSessions, revokeSession, isRevoked, deviceFromUa, getKvConfig };
+module.exports = { kv, recordSession, touchSession, listSessions, revokeSession, isRevoked, deviceFromUa, getKvConfig };

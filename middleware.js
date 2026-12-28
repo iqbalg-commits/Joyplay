@@ -150,7 +150,7 @@ export default async function middleware(request) {
   const cookies = parseCookies(request);
   const session = await verifySessionToken(cookies[COOKIE_NAME], auth);
   if (session) {
-    if (session.sid && await isRevoked(session.sid)) {
+    if ((session.sid && await isRevoked(session.sid)) || await isBlockedUser(session.username)) {
       // Sesi dikeluarkan dari jauh: tolak seperti belum login.
     } else {
       return undefined;
@@ -166,8 +166,15 @@ export default async function middleware(request) {
 
 // Cek sesi dikeluarkan (kick) di KV; gagal KV = fail-open agar tidak terkunci total.
 const revokedCache = new Map();
+async function isBlockedUser(username) {
+  return kvSismember('joyplay:blocked', username);
+}
 async function isRevoked(sid) {
-  const hit = revokedCache.get(sid);
+  return kvSismember('joyplay:sessions:revoked', sid);
+}
+async function kvSismember(kvKey, sid) {
+  const cacheKey = kvKey + ':' + sid;
+  const hit = revokedCache.get(cacheKey);
   if (hit && Date.now() - hit.at < 30000) return hit.value;
   let url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || '';
   let token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || '';
@@ -184,11 +191,11 @@ async function isRevoked(sid) {
     const res = await fetch(url.replace(/\/+$/, ''), {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-      body: JSON.stringify(['SISMEMBER', 'joyplay:sessions:revoked', sid]),
+      body: JSON.stringify(['SISMEMBER', kvKey, sid]),
     });
     const data = await res.json().catch(() => null);
     const value = !!(data && data.result === 1);
-    revokedCache.set(sid, { value, at: Date.now() });
+    revokedCache.set(cacheKey, { value, at: Date.now() });
     return value;
   } catch (e) { return false; }
 }

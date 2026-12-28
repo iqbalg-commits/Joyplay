@@ -8,6 +8,7 @@ const {
   getSessionUsername,
   sendJson,
 } = require('./_auth');
+const { isBlocked, getAdminState, accountState } = require('./_adminstate');
 
 const MAX_USERDATA_BYTES = 512 * 1024;
 // Batas body sedikit di atas batas userdata untuk memberi ruang pembungkus
@@ -137,6 +138,10 @@ module.exports = async (req, res) => {
     return;
   }
 
+  if (await isBlocked(username)) {
+    sendJson(res, 403, { ok: false, error: 'Akun ini diblokir pemilik Joyplay.' });
+    return;
+  }
   const kv = getKvConfig();
   if (!kv) {
     sendJson(res, 503, {
@@ -173,6 +178,14 @@ module.exports = async (req, res) => {
     } catch (e) {
       sendJson(res, 400, { ok: false, error: 'Data pengguna tidak valid.' });
       return;
+    }
+    if (body && body.userdata && Array.isArray(body.userdata.profiles)) {
+      const acct = accountState(await getAdminState(), username);
+      body.userdata.profiles.forEach((profile) => {
+        if (profile && typeof profile === 'object') {
+          profile.disabled = acct.disabledProfiles.includes(String(profile.id || ''));
+        }
+      });
     }
     const serialized = validateUserdata(body && body.userdata);
     if (!serialized) {

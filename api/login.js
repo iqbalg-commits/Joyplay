@@ -9,7 +9,8 @@ const {
   sendJson,
 } = require('./_auth');
 const crypto = require('crypto');
-const { recordSession, deviceFromUa } = require('./_sessions');
+const { recordSession, deviceFromUa, listSessions } = require('./_sessions');
+const { getAdminState, accountState } = require('./_adminstate');
 
 module.exports = async (req, res) => {
   if (req.method !== 'POST') {
@@ -50,6 +51,21 @@ module.exports = async (req, res) => {
   if (!username || !verifyPassword(password, stored) ||
       !Object.prototype.hasOwnProperty.call(config.users, username)) {
     sendJson(res, 401, { ok: false, error: 'Username atau password salah.' });
+    return;
+  }
+
+  const adminState = await getAdminState();
+  const acct = accountState(adminState, username);
+  if (acct.blocked) {
+    sendJson(res, 403, { ok: false, error: 'Akun ini diblokir pemilik Joyplay.' });
+    return;
+  }
+  const deviceLimit = Math.min(8, Number(acct.deviceLimit) || 8);
+  const activeSessions = (await listSessions().catch(() => []))
+    .filter((s) => s.username === username);
+  if (activeSessions.length >= deviceLimit) {
+    sendJson(res, 403, { ok: false,
+      error: 'Batas perangkat tercapai (maksimal ' + deviceLimit + ' perangkat per akun). Keluarkan perangkat lain dulu.' });
     return;
   }
 
