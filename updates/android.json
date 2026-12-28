@@ -1,7 +1,7 @@
 {
-  "versionName": "3.28",
-  "versionCode": 46,
-  "sizeBytes": 24186875,
-  "apkUrl": "https://raw.githubusercontent.com/iqbalg-commits/Joyplay/main/updates/Joyplay-droid-v3.28.apk",
-  "notes": "Pengumuman Pengaturan Pusat tampil di aplikasi, paksa update versi lama."
+  "versionName": "3.29",
+  "versionCode": 47,
+  "sizeBytes": 23760802,
+  "apkUrl": "https://raw.githubusercontent.com/iqbalg-commits/Joyplay/main/updates/Joyplay-droid-v3.29.apk",
+  "notes": "Login tanpa poster: background hitam polos dengan cahaya hijau gradasi 0-20% di pojok-pojok yang redup-terang bernapas pelan, tulisan Temukan tontonan pilihanmu di sini tetap. Sama seperti TV v1.11. Pengumuman dan paksa update tetap jalan."
 }
