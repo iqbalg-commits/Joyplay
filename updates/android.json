@@ -1,7 +1,7 @@
 {
-  "versionName": "3.26",
-  "versionCode": 44,
-  "sizeBytes": 23728037,
-  "apkUrl": "https://raw.githubusercontent.com/iqbalg-commits/Joyplay/main/updates/Joyplay-droid-v3.26.apk",
-  "notes": "Auto-update di dalam aplikasi, pencatatan sesi login, Pengaturan Pusat."
+  "versionName": "3.27",
+  "versionCode": 45,
+  "sizeBytes": 24162300,
+  "apkUrl": "https://raw.githubusercontent.com/iqbalg-commits/Joyplay/main/updates/Joyplay-droid-v3.27.apk",
+  "notes": "Login poster bergerak, Pengaturan Server."
 }
