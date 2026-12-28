@@ -6,12 +6,14 @@
 
 const COOKIE_NAME = 'joyplay_session';
 const KEY_PREFIX = 'joyplay-session-v1\0';
-const PUBLIC_PATHS = new Set(['/login.html', '/api/login', '/api/logout', '/style.css', '/logo.svg', '/favicon.svg', '/logo.png', '/search.png']);
+// /api/me publik agar app di bawah versi minimum menerima 426 paksa update
+// sebelum login (pengumuman tetap hanya untuk sesi valid, dicek di me.js).
+const PUBLIC_PATHS = new Set(['/login.html', '/api/login', '/api/logout', '/api/me', '/style.css', '/logo.svg', '/favicon.svg', '/logo.png', '/search.png']);
 
 export const config = {
   matcher: [
     '/',
-    '/((?!login\\.html$|api/login$|api/logout$|style\\.css$|logo\\.svg$|favicon\\.svg$|logo\\.png$|search\\.png$).+)',
+    '/((?!login\\.html$|api/login$|api/logout$|api/me$|style\\.css$|logo\\.svg$|favicon\\.svg$|logo\\.png$|search\\.png$).+)',
   ],
 };
 
