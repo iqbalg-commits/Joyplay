@@ -5,7 +5,7 @@
 const crypto = require('crypto');
 const { getAuthConfig, getSession, readJsonBody, sendJson, signPayload, parseCookies, verifyPassword, normalizeUsername } = require('./_auth');
 const { kv, listSessions, revokeSession } = require('./_sessions');
-const { getAdminState, saveAdminState, accountState, setBlocked, pinHash, newSalt, recoverPin } = require('./_adminstate');
+const { getAdminState, saveAdminState, accountState, setBlocked, pinHash, newSalt, recoverPin, normalizeForceUpdate } = require('./_adminstate');
 const ADMIN_COOKIE = 'joyplay_admin';
 const MAX_DEVICE_LIMIT = 8;
 
@@ -217,11 +217,8 @@ async function handleAction(body, config) {
       break;
     }
     case 'setForceUpdate': {
-      state.forceUpdate = {
-        androidMinVersionCode: Math.max(0, parseInt(body.androidMinVersionCode, 10) || 0),
-        tvMinVersionCode: Math.max(0, parseInt(body.tvMinVersionCode, 10) || 0),
-        notes: String(body.notes || '').slice(0, 500),
-      };
+      // Lantai minimum = rilis terbaru (46/11); tidak bisa diturunkan.
+      state.forceUpdate = normalizeForceUpdate(body);
       await saveAdminState(state);
       break;
     }

@@ -55,7 +55,7 @@
         error.textContent = message || '';
       }
 
-      fetch('/api/me', { credentials: 'same-origin', cache: 'no-store' })
+      fetch('/api/me', { credentials: 'same-origin', cache: 'no-store', headers: { 'X-Joyplay-Platform': 'web' } })
         .then(function (res) {
           if (res.status === 401) return null;
           if (!res.ok) throw new Error('Status ' + res.status);
@@ -93,8 +93,8 @@
           method: 'POST',
           credentials: 'same-origin',
           cache: 'no-store',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username: username, password: password })
+          headers: { 'Content-Type': 'application/json', 'X-Joyplay-Platform': 'web' },
+          body: JSON.stringify({ username: username, password: password, platform: 'web' })
         }).then(function (res) {
           return res.json().catch(function () { return {}; }).then(function (data) {
             if (!res.ok || !data.ok) {

@@ -10,7 +10,7 @@ const {
   sendJson,
 } = require('./_auth');
 const { updateSessionProfile } = require('./_sessions');
-const { isBlocked, getAdminState, accountState } = require('./_adminstate');
+const { isBlocked, getAdminState, accountState, forceUpdateBlock, FORCE_UPDATE_ERROR } = require('./_adminstate');
 
 const MAX_USERDATA_BYTES = 512 * 1024;
 // Batas body sedikit di atas batas userdata untuk memberi ruang pembungkus
@@ -142,6 +142,12 @@ module.exports = async (req, res) => {
 
   if (await isBlocked(username)) {
     sendJson(res, 403, { ok: false, error: 'Akun ini diblokir pemilik Joyplay.' });
+    return;
+  }
+  const block = forceUpdateBlock(req, await getAdminState());
+  if (block) {
+    sendJson(res, block.legacy ? 401 : 426,
+      { ok: false, error: FORCE_UPDATE_ERROR, forceUpdate: block.forceUpdate });
     return;
   }
   const kv = getKvConfig();

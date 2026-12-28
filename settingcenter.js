@@ -44,9 +44,9 @@ function render(data) {
     esc(data.announcement && data.announcement.text) + '</textarea>' +
     '<div class="row" style="margin-top:10px"><button data-act="announcement">Simpan Pengumuman</button></div>' +
     '<div class="row" style="margin-top:16px">' +
-    '<label class="small">Android minimal versionCode <input id="force-android" type="number" min="0" value="' +
+    '<label class="small">Android minimal versionCode <input id="force-android" type="number" min="46" value="' +
     esc(data.forceUpdate && data.forceUpdate.androidMinVersionCode || 0) + '" style="width:90px"></label>' +
-    '<label class="small">TV minimal versionCode <input id="force-tv" type="number" min="0" value="' +
+    '<label class="small">TV minimal versionCode <input id="force-tv" type="number" min="11" value="' +
     esc(data.forceUpdate && data.forceUpdate.tvMinVersionCode || 0) + '" style="width:90px"></label>' +
     '<input id="force-notes" class="grow" placeholder="Catatan update" value="' +
     esc(data.forceUpdate && data.forceUpdate.notes) + '">' +

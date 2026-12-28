@@ -1,7 +1,7 @@
 {
-  "versionName": "1.9",
-  "versionCode": 10,
-  "sizeBytes": 23736310,
-  "apkUrl": "https://raw.githubusercontent.com/iqbalg-commits/Joyplay/main/updates/Joyplay-TV-v1.9.apk",
-  "notes": "Auto-update di dalam aplikasi, pencatatan sesi login, Pengaturan Pusat."
+  "versionName": "1.10",
+  "versionCode": 11,
+  "sizeBytes": 23764980,
+  "apkUrl": "https://raw.githubusercontent.com/iqbalg-commits/Joyplay/main/updates/Joyplay-TV-v1.10.apk",
+  "notes": "Pengumuman Pengaturan Pusat tampil di aplikasi, paksa update versi lama."
 }

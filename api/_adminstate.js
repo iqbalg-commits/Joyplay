@@ -8,10 +8,64 @@ const { kv } = require('./_sessions');
 const STATE_KEY = 'joyplay:admin:state';
 const BLOCKED_KEY = 'joyplay:blocked';
 
+// Versi minimum yang boleh dipakai = rilis terbaru. Di bawah ini wajib
+// update dulu sebelum masuk (layar blokir di app, login/sync ditolak di
+// server untuk app lama yang belum punya layar blokir). Naikkan angka ini
+// setiap rilis baru; nilai tersimpan di Pengaturan Pusat tidak bisa lebih
+// rendah dari lantai ini, hanya bisa lebih tinggi.
+const FORCE_UPDATE_FLOOR = { androidMinVersionCode: 46, tvMinVersionCode: 11 };
+function normalizeForceUpdate(raw) {
+  const f = raw && typeof raw === 'object' ? raw : {};
+  return {
+    androidMinVersionCode: Math.max(FORCE_UPDATE_FLOOR.androidMinVersionCode,
+      parseInt(f.androidMinVersionCode, 10) || 0),
+    tvMinVersionCode: Math.max(FORCE_UPDATE_FLOOR.tvMinVersionCode,
+      parseInt(f.tvMinVersionCode, 10) || 0),
+    notes: String(f.notes || '').slice(0, 500),
+  };
+}
 function emptyState() {
   return { accounts: {}, announcement: { text: '', updatedAt: 0 },
-    forceUpdate: { androidMinVersionCode: 0, tvMinVersionCode: 0, notes: '' } };
+    forceUpdate: normalizeForceUpdate(null) };
 }
+
+// Apakah request ini dari app di bawah versi minimum?
+// App baru mengirim header x-joyplay-platform + x-joyplay-version-code.
+// App lama tidak mengirim apa-apa; dikenali dari User-Agent okhttp (web
+// memakai UA browser) atau platform android/tv di body login tanpa header
+// versi. Web tidak pernah diblokir (selalu versi terbaru).
+// Mengembalikan null bila boleh lewat, atau {platform, minVersionCode,
+// notes, legacy} bila wajib update. legacy=true: app lama tanpa layar
+// blokir, penolakan harus membuatnya keluar ke layar login.
+function forceUpdateBlock(req, state, bodyPlatform) {
+  const force = normalizeForceUpdate(state && state.forceUpdate);
+  const headers = (req && req.headers) || {};
+  const headerPlatform = String(headers['x-joyplay-platform'] || '').toLowerCase();
+  const headerVersion = parseInt(headers['x-joyplay-version-code'], 10) || 0;
+  const ua = String(headers['user-agent'] || '');
+  let platform = '';
+  let legacy = false;
+  if (headerPlatform === 'android' || headerPlatform === 'tv') {
+    platform = headerPlatform;
+  } else if (headerPlatform === 'web') {
+    return null;
+  } else if (/^okhttp\//i.test(ua)) {
+    platform = (bodyPlatform === 'tv') ? 'tv' : 'android';
+    legacy = true;
+  } else if (bodyPlatform === 'android' || bodyPlatform === 'tv') {
+    platform = bodyPlatform;
+    legacy = true;
+  } else {
+    return null; // web / klien lain
+  }
+  const minVersionCode = platform === 'tv'
+    ? force.tvMinVersionCode : force.androidMinVersionCode;
+  if (!legacy && headerVersion >= minVersionCode) return null;
+  return { platform, minVersionCode, notes: force.notes, legacy,
+    forceUpdate: force };
+}
+const FORCE_UPDATE_ERROR =
+  'Versi Joyplay kamu sudah lama. Wajib update ke versi terbaru dulu sebelum masuk.';
 async function getAdminState() {
   try {
     const raw = await kv(['GET', STATE_KEY]);
@@ -21,7 +75,7 @@ async function getAdminState() {
     if (parsed && typeof parsed === 'object') {
       if (parsed.accounts && typeof parsed.accounts === 'object') state.accounts = parsed.accounts;
       if (parsed.announcement) state.announcement = parsed.announcement;
-      if (parsed.forceUpdate) state.forceUpdate = parsed.forceUpdate;
+      state.forceUpdate = normalizeForceUpdate(parsed.forceUpdate);
     }
     return state;
   } catch (e) { return emptyState(); }
@@ -59,4 +113,4 @@ function recoverPin(salt, hash) {
   }
   return null;
 }
-module.exports = { getAdminState, saveAdminState, accountState, isBlocked, setBlocked, pinHash, newSalt, recoverPin };
+module.exports = { getAdminState, saveAdminState, accountState, isBlocked, setBlocked, pinHash, newSalt, recoverPin, normalizeForceUpdate, forceUpdateBlock, FORCE_UPDATE_ERROR, FORCE_UPDATE_FLOOR };

@@ -6,7 +6,7 @@ const {
   readJsonBody,
   sendJson,
 } = require('./_auth');
-const { isBlocked } = require('./_adminstate');
+const { isBlocked, getAdminState, forceUpdateBlock, FORCE_UPDATE_ERROR } = require('./_adminstate');
 
 const MAX_ADDONS = 50;
 const MAX_URL_LENGTH = 2048;
@@ -110,6 +110,14 @@ module.exports = async (req, res) => {
 
   if (await isBlocked(username)) {
     sendJson(res, 403, { ok: false, error: 'Akun ini diblokir pemilik Joyplay.' });
+    return;
+  }
+  const block = forceUpdateBlock(req, await getAdminState());
+  if (block) {
+    // App lama: 401 agar app keluar ke layar login (login lalu ditolak
+    // wajib update). App baru di bawah minimum: 426, layar blokir tampil.
+    sendJson(res, block.legacy ? 401 : 426,
+      { ok: false, error: FORCE_UPDATE_ERROR, forceUpdate: block.forceUpdate });
     return;
   }
   const kv = getKvConfig();

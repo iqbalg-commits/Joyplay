@@ -10,7 +10,7 @@ const {
 } = require('./_auth');
 const crypto = require('crypto');
 const { recordSession, deviceFromUa, listSessions } = require('./_sessions');
-const { getAdminState, accountState } = require('./_adminstate');
+const { getAdminState, accountState, forceUpdateBlock, FORCE_UPDATE_ERROR } = require('./_adminstate');
 
 module.exports = async (req, res) => {
   if (req.method !== 'POST') {
@@ -39,6 +39,16 @@ module.exports = async (req, res) => {
     body = await readJsonBody(req);
   } catch (e) {
     sendJson(res, 400, { ok: false, error: 'Data login tidak valid.' });
+    return;
+  }
+
+  // App di bawah versi minimum tidak boleh masuk sama sekali, wajib update
+  // dulu. App lama (tanpa header versi) dikenali dari platform body/UA.
+  const loginBlock = forceUpdateBlock(req, await getAdminState(),
+    body && typeof body.platform === 'string' ? body.platform.toLowerCase() : '');
+  if (loginBlock) {
+    sendJson(res, 426, { ok: false, error: FORCE_UPDATE_ERROR,
+      forceUpdate: loginBlock.forceUpdate });
     return;
   }
 

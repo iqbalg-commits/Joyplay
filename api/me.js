@@ -1,7 +1,7 @@
 // api/me.js — identitas profil dari cookie sesi, atau mode terbuka bila env belum diset.
 const { getAuthConfig, getSession, sendJson } = require('./_auth');
 const { touchSession, isRevoked } = require('./_sessions');
-const { getAdminState, accountState, isBlocked } = require('./_adminstate');
+const { getAdminState, accountState, isBlocked, forceUpdateBlock, FORCE_UPDATE_ERROR } = require('./_adminstate');
 
 module.exports = async (req, res) => {
   if (req.method !== 'GET') {
@@ -24,6 +24,17 @@ module.exports = async (req, res) => {
 
   const session = getSession(req, config);
   const username = session ? session.username : null;
+  // Paksa update dicek sebelum login: app di bawah versi minimum menerima
+  // 426 + data forceUpdate/announcement agar layar blokirnya tampil dengan
+  // tombol Perbarui, tidak bisa masuk dulu. Pengumuman hanya untuk sesi valid.
+  const state = await getAdminState();
+  const block = forceUpdateBlock(req, state);
+  if (block) {
+    sendJson(res, 426, { ok: false, username: username || null,
+      error: FORCE_UPDATE_ERROR, forceUpdate: block.forceUpdate,
+      announcement: username ? state.announcement : { text: '', updatedAt: 0 } });
+    return;
+  }
   if (session && session.sid && await isRevoked(session.sid)) {
     sendJson(res, 401, { username: null, error: 'Sesi dikeluarkan dari perangkat lain.' });
     return;
@@ -37,7 +48,6 @@ module.exports = async (req, res) => {
     sendJson(res, 401, { username: null, error: 'Silakan masuk terlebih dahulu.' });
     return;
   }
-  const state = await getAdminState();
   const acct = accountState(state, username);
   sendJson(res, 200, { username,
     announcement: state.announcement, forceUpdate: state.forceUpdate,

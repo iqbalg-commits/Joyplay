@@ -1,7 +1,7 @@
 {
-  "versionName": "3.27",
-  "versionCode": 45,
-  "sizeBytes": 24162300,
-  "apkUrl": "https://raw.githubusercontent.com/iqbalg-commits/Joyplay/main/updates/Joyplay-droid-v3.27.apk",
-  "notes": "Login poster bergerak, Pengaturan Server."
+  "versionName": "3.28",
+  "versionCode": 46,
+  "sizeBytes": 24186875,
+  "apkUrl": "https://raw.githubusercontent.com/iqbalg-commits/Joyplay/main/updates/Joyplay-droid-v3.28.apk",
+  "notes": "Pengumuman Pengaturan Pusat tampil di aplikasi, paksa update versi lama."
 }
