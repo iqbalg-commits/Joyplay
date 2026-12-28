@@ -1,7 +1,7 @@
 {
-  "versionName": "1.10",
-  "versionCode": 11,
-  "sizeBytes": 23764980,
-  "apkUrl": "https://raw.githubusercontent.com/iqbalg-commits/Joyplay/main/updates/Joyplay-TV-v1.10.apk",
-  "notes": "Pengumuman Pengaturan Pusat tampil di aplikasi, paksa update versi lama."
+  "versionName": "1.11",
+  "versionCode": 12,
+  "sizeBytes": 23773172,
+  "apkUrl": "https://raw.githubusercontent.com/iqbalg-commits/Joyplay/main/updates/Joyplay-TV-v1.11.apk",
+  "notes": "Tampilan TV diperkecil ala NuvioTV: hero Beranda tidak lagi sepenuh layar sehingga baris film di bawahnya kelihatan dan bisa dijangkau D-pad ke bawah, Jelajah jadi 6 kolom poster, menu Profil lebar terbatas di tengah dan bisa di-scroll sampai tombol Keluar, fokus awal remote di tab aktif. Login baru: hitam gradasi hijau, tulisan Temukan tontonan pilihanmu di sini. Add-on dan Plugin digabung jadi Pengaturan Server (Server Video, Server Subtitle, Pengaturan Katalog) dengan PIN pengunci di situ saja. Pemutar tidak diubah."
 }
