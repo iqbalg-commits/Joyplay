@@ -83,7 +83,13 @@ async function buildOverview(config, session) {
       accountHistory: profiles.length ? [] : recentHistory(userdata),
       addons: maskedAddons(addons),
       sessions: sessions.filter(s => s.username === username)
-        .map(s => ({ ...s, current: s.sid === session.sid })),
+        .map(s => {
+          // Nama profil selalu dari daftar profil terbaru (ikut rename),
+          // cadangan nama tersimpan di sesi saat terakhir sinkron.
+          const prof = profiles.find(p => p.id && p.id === s.profileId);
+          return { ...s, current: s.sid === session.sid,
+            profileName: prof ? prof.name : (s.profileName || null) };
+        }),
     });
   }
   return { ok: true, accounts, announcement: state.announcement, forceUpdate: state.forceUpdate,

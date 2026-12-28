@@ -39,6 +39,23 @@ async function touchSession(sid) {
     await kv(['HSET', SESSIONS_KEY, sid, JSON.stringify(info)]);
   } catch (e) {}
 }
+// Profil aktif terakhir perangkat ini (dari sinkron userdata Android/TV:
+// userdata.activeProfileId + nama di profiles). Web tanpa profil tidak
+// mengirim activeProfileId, jadi sesinya tetap tanpa profil.
+async function updateSessionProfile(sid, profileId, profileName) {
+  if (!sid || !profileId) return;
+  try {
+    const raw = await kv(['HGET', SESSIONS_KEY, sid]);
+    if (!raw) return;
+    const info = JSON.parse(raw);
+    if (info.profileId === profileId && info.profileName === profileName) return;
+    info.profileId = profileId;
+    info.profileName = profileName;
+    info.profileAt = Date.now();
+    info.lastActive = Date.now();
+    await kv(['HSET', SESSIONS_KEY, sid, JSON.stringify(info)]);
+  } catch (e) {}
+}
 async function listSessions() {
   const flat = await kv(['HGETALL', SESSIONS_KEY]);
   const out = [];
@@ -73,4 +90,4 @@ function deviceFromUa(ua) {
   if (/Linux/.test(ua)) return 'Linux PC';
   return 'Perangkat web';
 }
-module.exports = { kv, recordSession, touchSession, listSessions, revokeSession, isRevoked, deviceFromUa, getKvConfig };
+module.exports = { kv, recordSession, touchSession, updateSessionProfile, listSessions, revokeSession, isRevoked, deviceFromUa, getKvConfig };

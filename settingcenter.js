@@ -90,6 +90,11 @@ function render(data) {
     a.sessions.forEach(function (s) {
       html += '<div class="item row"><span class="grow"><strong>' + esc(s.device || 'Perangkat') + '</strong>' +
         (s.current ? ' <span class="badge green">perangkat ini</span>' : '') +
+        '<br><span class="small">Profil: ' + (s.profileName
+          ? '<strong>' + esc(s.profileName) + '</strong>'
+          : '<span class="muted">' + (s.platform === 'web'
+            ? 'web, tanpa profil' : 'belum tercatat, menunggu sinkron aplikasi') + '</span>') +
+        '</span>' +
         '<br><span class="muted">' + esc(s.platform || '') + ' · Login ' + fmt(s.loginAt) +
         ' · Terakhir aktif ' + fmt(s.lastActive) + '</span></span>' +
         '<button class="danger" data-act="kick" data-sid="' + esc(s.sid) + '">Kick</button></div>';

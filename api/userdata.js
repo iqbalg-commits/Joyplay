@@ -5,9 +5,11 @@
 // key joyplay:userdata:<username>.
 const {
   getAuthConfig,
+  getSession,
   getSessionUsername,
   sendJson,
 } = require('./_auth');
+const { updateSessionProfile } = require('./_sessions');
 const { isBlocked, getAdminState, accountState } = require('./_adminstate');
 
 const MAX_USERDATA_BYTES = 512 * 1024;
@@ -197,6 +199,20 @@ module.exports = async (req, res) => {
     }
 
     await kvCommand(kv, ['SET', key, serialized]);
+    // Catat profil aktif perangkat pengirim ke sesinya, supaya panel
+    // /settingcenter tahu perangkat ini masuk profil yang mana.
+    // Hanya bila activeProfileId cocok dengan profil yang ada (web
+    // tanpa profil tidak mengirimnya, sesi web tetap tanpa profil).
+    try {
+      const session = getSession(req, auth);
+      const ud = body && body.userdata;
+      const pid = ud && typeof ud.activeProfileId === 'string' ? ud.activeProfileId : '';
+      const prof = pid && Array.isArray(ud.profiles)
+        ? ud.profiles.find((x) => x && String(x.id) === pid) : null;
+      if (session && session.sid && prof) {
+        await updateSessionProfile(session.sid, pid, String(prof.name || 'Profil'));
+      }
+    } catch (e) {}
     sendJson(res, 200, { ok: true });
   } catch (e) {
     sendJson(res, 502, {
