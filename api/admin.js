@@ -7,7 +7,7 @@ const { getAuthConfig, getSession, readJsonBody, sendJson, signPayload, parseCoo
 const { kv, listSessions, revokeSession } = require('./_sessions');
 const { getAdminState, saveAdminState, accountState, setBlocked, pinHash, newSalt, recoverPin, normalizeForceUpdate } = require('./_adminstate');
 const ADMIN_COOKIE = 'joyplay_admin';
-const MAX_DEVICE_LIMIT = 8;
+const DEFAULT_DEVICE_LIMIT = 8;
 
 function adminConfigured() {
   const h = String(process.env.JOYPLAY_ADMIN_HASH || '').trim();
@@ -77,7 +77,7 @@ async function buildOverview(config, session) {
     accounts.push({
       username,
       blocked: !!acct.blocked,
-      deviceLimit: Math.min(MAX_DEVICE_LIMIT, Number(acct.deviceLimit) || MAX_DEVICE_LIMIT),
+      deviceLimit: Math.max(1, parseInt(acct.deviceLimit, 10) || DEFAULT_DEVICE_LIMIT),
       addonPin: acct.addonPin ? acct.addonPin.pin : null,
       profiles,
       accountHistory: profiles.length ? [] : recentHistory(userdata),
@@ -93,7 +93,7 @@ async function buildOverview(config, session) {
     });
   }
   return { ok: true, accounts, announcement: state.announcement, forceUpdate: state.forceUpdate,
-    maxDeviceLimit: MAX_DEVICE_LIMIT };
+    defaultDeviceLimit: DEFAULT_DEVICE_LIMIT };
 }
 
 async function mutateUserdata(username, fn) {
@@ -182,7 +182,7 @@ async function handleAction(body, config) {
     }
     case 'setDeviceLimit': {
       const acct = needUser();
-      const limit = Math.max(1, Math.min(MAX_DEVICE_LIMIT, parseInt(body.limit, 10) || MAX_DEVICE_LIMIT));
+      const limit = Math.max(1, parseInt(body.limit, 10) || DEFAULT_DEVICE_LIMIT);
       acct.deviceLimit = limit;
       await saveAdminState(state);
       break;

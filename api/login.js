@@ -70,7 +70,7 @@ module.exports = async (req, res) => {
     sendJson(res, 403, { ok: false, error: 'Akun ini diblokir pemilik Joyplay.' });
     return;
   }
-  const deviceLimit = Math.min(8, Number(acct.deviceLimit) || 8);
+  const deviceLimit = Math.max(1, parseInt(acct.deviceLimit, 10) || 8);
   const activeSessions = (await listSessions().catch(() => []))
     .filter((s) => s.username === username);
   if (activeSessions.length >= deviceLimit) {

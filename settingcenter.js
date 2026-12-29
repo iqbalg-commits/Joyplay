@@ -58,9 +58,7 @@ function render(data) {
       '<button class="' + (a.blocked ? 'ghost' : 'danger') + '" data-act="block" data-user="' + esc(a.username) +
       '" data-blocked="' + (a.blocked ? '0' : '1') + '">' + (a.blocked ? 'Buka Blokir' : 'Blokir Akun') + '</button></div>';
 
-    html += '<div class="row" style="margin-top:10px"><label class="small">Batas perangkat (maksimal ' +
-      data.maxDeviceLimit + ') <input type="number" min="1" max="' + data.maxDeviceLimit +
-      '" value="' + a.deviceLimit + '" id="limit-' + esc(a.username) + '" style="width:70px"></label>' +
+    html += '<div class="row" style="margin-top:10px"><label class="small">Batas perangkat <input type="number" min="1" step="1" value="' + a.deviceLimit + '" id="limit-' + esc(a.username) + '" style="width:90px"></label>' +
       '<button class="ghost" data-act="limit" data-user="' + esc(a.username) + '">Simpan Batas</button>' +
       '<span class="muted">' + a.sessions.length + ' perangkat login</span>' +
       '<button class="ghost" data-act="kickAll" data-user="' + esc(a.username) + '">Keluarkan Semua Perangkat</button></div>';
