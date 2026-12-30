@@ -9,7 +9,7 @@ const {
   sendJson,
 } = require('./_auth');
 const crypto = require('crypto');
-const { recordSession, deviceFromUa, listSessions } = require('./_sessions');
+const { recordSession, deviceFromUa, listSessions, removeDuplicateSessions } = require('./_sessions');
 const { getAdminState, accountState, forceUpdateBlock, FORCE_UPDATE_ERROR } = require('./_adminstate');
 
 module.exports = async (req, res) => {
@@ -71,6 +71,12 @@ module.exports = async (req, res) => {
     return;
   }
   const deviceLimit = Math.max(1, parseInt(acct.deviceLimit, 10) || 8);
+  const deviceId = String(body.deviceId || '').slice(0, 100);
+  const deviceName = String(body.device || '').slice(0, 80) ||
+    deviceFromUa(req.headers['user-agent']);
+  // Login ulang perangkat yang sama mengganti sesi lamanya, bukan
+  // menambah baris baru dan bukan memakan batas perangkat lagi.
+  if (deviceId) await removeDuplicateSessions(username, deviceId, deviceName, '');
   const activeSessions = (await listSessions().catch(() => []))
     .filter((s) => s.username === username);
   if (activeSessions.length >= deviceLimit) {
@@ -83,7 +89,9 @@ module.exports = async (req, res) => {
   const now = Date.now();
   await recordSession(sid, {
     username,
-    device: String(body.device || '').slice(0, 80) || deviceFromUa(req.headers['user-agent']),
+    device: deviceName,
+    deviceId: deviceId || undefined,
+    appVersion: String(body.appVersion || '').slice(0, 30) || undefined,
     platform: String(body.platform || '').slice(0, 40) || 'web',
     loginAt: now,
     lastActive: now,

@@ -13,7 +13,10 @@ const BLOCKED_KEY = 'joyplay:blocked';
 // server untuk app lama yang belum punya layar blokir). Naikkan angka ini
 // setiap rilis baru; nilai tersimpan di Pengaturan Pusat tidak bisa lebih
 // rendah dari lantai ini, hanya bisa lebih tinggi.
-const FORCE_UPDATE_FLOOR = { androidMinVersionCode: 46, tvMinVersionCode: 11 };
+const FORCE_UPDATE_FLOOR = { androidMinVersionCode: 48, tvMinVersionCode: 19 };
+const FORCE_UPDATE_MESSAGE =
+  'Wajib Update ya, karena ada pembaruan sistem dan memperbaiki bug';
+const FORCE_UPDATE_ANNOUNCEMENT_AT = Date.parse('2026-12-30T21:03:50+07:00');
 function normalizeForceUpdate(raw) {
   const f = raw && typeof raw === 'object' ? raw : {};
   return {
@@ -21,11 +24,12 @@ function normalizeForceUpdate(raw) {
       parseInt(f.androidMinVersionCode, 10) || 0),
     tvMinVersionCode: Math.max(FORCE_UPDATE_FLOOR.tvMinVersionCode,
       parseInt(f.tvMinVersionCode, 10) || 0),
-    notes: String(f.notes || '').slice(0, 500),
+    notes: FORCE_UPDATE_MESSAGE,
   };
 }
 function emptyState() {
-  return { accounts: {}, announcement: { text: '', updatedAt: 0 },
+  return { accounts: {},
+    announcement: { text: FORCE_UPDATE_MESSAGE, updatedAt: FORCE_UPDATE_ANNOUNCEMENT_AT },
     forceUpdate: normalizeForceUpdate(null) };
 }
 
@@ -64,8 +68,7 @@ function forceUpdateBlock(req, state, bodyPlatform) {
   return { platform, minVersionCode, notes: force.notes, legacy,
     forceUpdate: force };
 }
-const FORCE_UPDATE_ERROR =
-  'Versi Joyplay kamu sudah lama. Wajib update ke versi terbaru dulu sebelum masuk.';
+const FORCE_UPDATE_ERROR = FORCE_UPDATE_MESSAGE;
 async function getAdminState() {
   try {
     const raw = await kv(['GET', STATE_KEY]);
@@ -74,7 +77,10 @@ async function getAdminState() {
     const state = emptyState();
     if (parsed && typeof parsed === 'object') {
       if (parsed.accounts && typeof parsed.accounts === 'object') state.accounts = parsed.accounts;
-      if (parsed.announcement) state.announcement = parsed.announcement;
+      if (parsed.announcement &&
+          Number(parsed.announcement.updatedAt || 0) > FORCE_UPDATE_ANNOUNCEMENT_AT) {
+        state.announcement = parsed.announcement;
+      }
       state.forceUpdate = normalizeForceUpdate(parsed.forceUpdate);
     }
     return state;
@@ -113,4 +119,4 @@ function recoverPin(salt, hash) {
   }
   return null;
 }
-module.exports = { getAdminState, saveAdminState, accountState, isBlocked, setBlocked, pinHash, newSalt, recoverPin, normalizeForceUpdate, forceUpdateBlock, FORCE_UPDATE_ERROR, FORCE_UPDATE_FLOOR };
+module.exports = { getAdminState, saveAdminState, accountState, isBlocked, setBlocked, pinHash, newSalt, recoverPin, normalizeForceUpdate, forceUpdateBlock, FORCE_UPDATE_ERROR, FORCE_UPDATE_MESSAGE, FORCE_UPDATE_FLOOR };

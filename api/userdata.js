@@ -216,7 +216,11 @@ module.exports = async (req, res) => {
       const prof = pid && Array.isArray(ud.profiles)
         ? ud.profiles.find((x) => x && String(x.id) === pid) : null;
       if (session && session.sid && prof) {
-        await updateSessionProfile(session.sid, pid, String(prof.name || 'Profil'));
+        await updateSessionProfile(session.sid, pid, String(prof.name || 'Profil'), {
+          deviceId: String(req.headers['x-joyplay-device-id'] || '').slice(0, 100),
+          appVersion: String(req.headers['x-joyplay-version-name'] || '').slice(0, 30),
+          platform: String(req.headers['x-joyplay-platform'] || '').slice(0, 40),
+        });
       }
     } catch (e) {}
     sendJson(res, 200, { ok: true });

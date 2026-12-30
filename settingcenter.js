@@ -93,7 +93,8 @@ function render(data) {
           : '<span class="muted">' + (s.platform === 'web'
             ? 'web, tanpa profil' : 'belum tercatat, menunggu sinkron aplikasi') + '</span>') +
         '</span>' +
-        '<br><span class="muted">' + esc(s.platform || '') + ' · Login ' + fmt(s.loginAt) +
+        '<br><span class="muted">' + esc(s.platform || '') +
+        (s.appVersion ? ' · Joyplay ' + esc(s.appVersion) : '') + ' · Login ' + fmt(s.loginAt) +
         ' · Terakhir aktif ' + fmt(s.lastActive) + '</span></span>' +
         '<button class="danger" data-act="kick" data-sid="' + esc(s.sid) + '">Kick</button></div>';
     });

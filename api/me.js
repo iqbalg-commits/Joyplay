@@ -43,7 +43,11 @@ module.exports = async (req, res) => {
     sendJson(res, 403, { username: null, error: 'Akun ini diblokir pemilik Joyplay.' });
     return;
   }
-  if (session && session.sid) touchSession(session.sid);
+  if (session && session.sid) touchSession(session.sid, {
+    deviceId: String(req.headers['x-joyplay-device-id'] || '').slice(0, 100),
+    appVersion: String(req.headers['x-joyplay-version-name'] || '').slice(0, 30),
+    platform: String(req.headers['x-joyplay-platform'] || '').slice(0, 40),
+  });
   if (!username) {
     sendJson(res, 401, { username: null, error: 'Silakan masuk terlebih dahulu.' });
     return;

@@ -28,27 +28,51 @@ const REVOKED_KEY = 'joyplay:sessions:revoked';
 async function recordSession(sid, info) {
   try { await kv(['HSET', SESSIONS_KEY, sid, JSON.stringify(info)]); } catch (e) {}
 }
-async function touchSession(sid) {
+async function touchSession(sid, meta) {
   if (!sid) return;
   try {
     const raw = await kv(['HGET', SESSIONS_KEY, sid]);
     if (!raw) return;
     const info = JSON.parse(raw);
-    if (Date.now() - (info.lastActive || 0) < 5 * 60 * 1000) return;
+    let changed = false;
+    if (meta && meta.deviceId && info.deviceId !== meta.deviceId) { info.deviceId = meta.deviceId; changed = true; }
+    if (meta && meta.appVersion && info.appVersion !== meta.appVersion) { info.appVersion = meta.appVersion; changed = true; }
+    if (meta && meta.platform && info.platform !== meta.platform) { info.platform = meta.platform; changed = true; }
+    if (!changed && Date.now() - (info.lastActive || 0) < 5 * 60 * 1000) return;
     info.lastActive = Date.now();
     await kv(['HSET', SESSIONS_KEY, sid, JSON.stringify(info)]);
   } catch (e) {}
 }
+async function removeDuplicateSessions(username, deviceId, deviceName, keepSid) {
+  if (!username || !deviceId) return 0;
+  const sessions = await listSessions().catch(() => []);
+  let removed = 0;
+  for (const s of sessions) {
+    if (s.username !== username || s.sid === keepSid) continue;
+    const sameDevice = s.deviceId && s.deviceId === deviceId;
+    // Migrasi sesi lama: app lama tidak punya deviceId dan wajib update;
+    // sesi nama perangkat yang sama diganti sesi baru agar tidak dobel.
+    const legacySameName = !s.deviceId && deviceName && s.device === deviceName;
+    if (sameDevice || legacySameName) {
+      await revokeSession(s.sid).catch(() => {});
+      removed++;
+    }
+  }
+  return removed;
+}
 // Profil aktif terakhir perangkat ini (dari sinkron userdata Android/TV:
 // userdata.activeProfileId + nama di profiles). Web tanpa profil tidak
 // mengirim activeProfileId, jadi sesinya tetap tanpa profil.
-async function updateSessionProfile(sid, profileId, profileName) {
+async function updateSessionProfile(sid, profileId, profileName, meta) {
   if (!sid || !profileId) return;
   try {
     const raw = await kv(['HGET', SESSIONS_KEY, sid]);
     if (!raw) return;
     const info = JSON.parse(raw);
-    if (info.profileId === profileId && info.profileName === profileName) return;
+    if (meta && meta.deviceId) info.deviceId = meta.deviceId;
+    if (meta && meta.appVersion) info.appVersion = meta.appVersion;
+    if (meta && meta.platform) info.platform = meta.platform;
+    if (meta && meta.device) info.device = meta.device;
     info.profileId = profileId;
     info.profileName = profileName;
     info.profileAt = Date.now();
@@ -90,4 +114,4 @@ function deviceFromUa(ua) {
   if (/Linux/.test(ua)) return 'Linux PC';
   return 'Perangkat web';
 }
-module.exports = { kv, recordSession, touchSession, updateSessionProfile, listSessions, revokeSession, isRevoked, deviceFromUa, getKvConfig };
+module.exports = { kv, recordSession, touchSession, updateSessionProfile, removeDuplicateSessions, listSessions, revokeSession, isRevoked, deviceFromUa, getKvConfig };
