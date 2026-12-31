@@ -13,7 +13,7 @@ const BLOCKED_KEY = 'joyplay:blocked';
 // server untuk app lama yang belum punya layar blokir). Naikkan angka ini
 // setiap rilis baru; nilai tersimpan di Pengaturan Pusat tidak bisa lebih
 // rendah dari lantai ini, hanya bisa lebih tinggi.
-const FORCE_UPDATE_FLOOR = { androidMinVersionCode: 48, tvMinVersionCode: 25 };
+const FORCE_UPDATE_FLOOR = { androidMinVersionCode: 48, tvMinVersionCode: 26 };
 const FORCE_UPDATE_MESSAGE =
   'Wajib Update ya, karena ada pembaruan sistem dan memperbaiki bug';
 const FORCE_UPDATE_ANNOUNCEMENT_AT = Date.parse('2026-12-30T23:13:46+07:00');
